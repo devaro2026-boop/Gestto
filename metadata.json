@@ -1,0 +1,6 @@
+{
+  "name": "Gestto",
+  "description": "Sistema completo de gestão para Clínicas de Estética & Salão de Beleza, incluindo prontuários, agendamentos, estoque, serviços, financeiro (contas a pagar/receber) e backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
