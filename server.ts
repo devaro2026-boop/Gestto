@@ -2162,11 +2162,12 @@ async function startServer() {
       for (const appt of upcoming.rows) {
         const apptDateStr = appt.date as string;
         const apptTimeStr = appt.time as string;
+        const formattedDate = apptDateStr.split('-').reverse().join('/');
         
         // Search if we already created a proximity notice for this appointment's date & time
         const checkAlert = await db.execute({
-          sql: "SELECT * FROM client_notifications WHERE patient_id = ? AND message LIKE ?",
-          args: [patientId, `%${apptDateStr}%${apptTimeStr}%`]
+          sql: "SELECT * FROM client_notifications WHERE patient_id = ? AND (message LIKE ? OR message LIKE ?)",
+          args: [patientId, `%${formattedDate}%${apptTimeStr}%`, `%${apptDateStr}%${apptTimeStr}%`]
         });
 
         if (checkAlert.rows.length === 0) {
@@ -2175,11 +2176,25 @@ async function startServer() {
             args: [
               patientId,
               "Agendamento se aproximando!",
-              `Lembrete: Seu agendamento para o dia ${apptDateStr.split('-').reverse().join('/')} às ${apptTimeStr} está próximo. Esperamos por você!`
+              `Lembrete: Seu agendamento para o dia ${formattedDate} às ${apptTimeStr} está próximo. Esperamos por você!`
             ]
           });
         }
       }
+
+      // 1.5. Clean up any pre-existing duplicate proximity alerts to restore client portal sanity
+      await db.execute({
+        sql: `DELETE FROM client_notifications 
+              WHERE patient_id = ? 
+              AND title = 'Agendamento se aproximando!'
+              AND id NOT IN (
+                SELECT MAX(id) 
+                FROM client_notifications 
+                WHERE patient_id = ? AND title = 'Agendamento se aproximando!'
+                GROUP BY message
+              )`,
+        args: [patientId, patientId]
+      });
 
       // 2. Retrieve all notifications
       const result = await db.execute({
