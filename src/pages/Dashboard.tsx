@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Appointment } from '../types';
 import { format, parseISO } from 'date-fns';
-import { Calendar as CalendarIcon, Clock, User, Phone, CheckCircle, XCircle, Settings, Save, Check, Trash2, History, Copy, Download, Printer, ExternalLink, Globe, QrCode } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, User, Phone, CheckCircle, XCircle, Settings, Save, Check, Trash2, History, Copy, Download, Printer, ExternalLink, Globe, QrCode, DollarSign } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
 import { getActiveStoreSlug } from '../utils/multiStore';
 
@@ -37,6 +37,13 @@ export default function Dashboard() {
   const [cleanupSaveSuccess, setCleanupSaveSuccess] = useState(false);
   const [isCleaning, setIsCleaning] = useState(false);
   const [manualCleanupSuccess, setManualCleanupSuccess] = useState(false);
+
+  // Store Mercado Pago Settings State
+  const [mpStoreActive, setMpStoreActive] = useState(false);
+  const [mpStorePublicKey, setMpStorePublicKey] = useState('');
+  const [mpStoreAccessToken, setMpStoreAccessToken] = useState('');
+  const [mpStoreSaveSuccess, setMpStoreSaveSuccess] = useState(false);
+  const [mpStoreSaveError, setMpStoreSaveError] = useState('');
 
   // QR Code & Customer Portal states
   const activeSlug = getActiveStoreSlug();
@@ -234,8 +241,46 @@ export default function Dashboard() {
         setCleanupEnabled(cleanupData.enabled !== undefined ? cleanupData.enabled : true);
         setCleanupDays(cleanupData.retentionDays !== undefined ? cleanupData.retentionDays : 30);
       }
+
+      // Fetch store Mercado Pago configuration
+      try {
+        const mpStoreRes = await fetch('/api/settings/mercado_pago_store');
+        const mpStoreData = await mpStoreRes.json();
+        if (mpStoreData) {
+          setMpStoreActive(!!mpStoreData.active);
+          setMpStorePublicKey(mpStoreData.public_key || '');
+          setMpStoreAccessToken(mpStoreData.access_token || '');
+        }
+      } catch (err) {
+        console.error("Error fetching store MP settings", err);
+      }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const handleSaveMpStoreConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMpStoreSaveSuccess(false);
+    setMpStoreSaveError('');
+    try {
+      const res = await fetch('/api/settings/mercado_pago_store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          active: mpStoreActive,
+          public_key: mpStorePublicKey,
+          access_token: mpStoreAccessToken
+        })
+      });
+      if (res.ok) {
+        setMpStoreSaveSuccess(true);
+        setTimeout(() => setMpStoreSaveSuccess(false), 3000);
+      } else {
+        setMpStoreSaveError('Erro ao salvar as configurações.');
+      }
+    } catch (err) {
+      setMpStoreSaveError('Erro de rede ao conectar.');
     }
   };
 
@@ -826,6 +871,81 @@ export default function Dashboard() {
             >
               <Save className="w-4 h-4" />
               <span>Salvar Informações</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Mercado Pago Integration Configuration Card */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-6">
+        <div className="flex items-center space-x-2.5 pb-4 border-b border-gray-100">
+          <DollarSign className="w-5 h-5 text-gray-700" />
+          <div>
+            <h3 className="font-bold text-gray-900">Integração Mercado Pago (Configurações da Loja)</h3>
+            <p className="text-xs text-gray-500 mt-0.5">Configure suas credenciais do Mercado Pago para aceitar pagamentos online (Pix) no PDV e para seus clientes</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveMpStoreConfig} className="space-y-6">
+          <div className="flex items-center justify-between p-4 bg-gray-50 rounded-2xl border border-gray-200/60">
+            <div>
+              <span className="text-xs font-bold text-gray-800 block">Ativar Mercado Pago</span>
+              <span className="text-[10px] text-gray-400 mt-0.5 block">Habilita pagamentos dinâmicos via Pix e cartão nas suas transações</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMpStoreActive(!mpStoreActive)}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${mpStoreActive ? 'bg-blue-600' : 'bg-gray-200'}`}
+            >
+              <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${mpStoreActive ? 'translate-x-5' : 'translate-x-0'}`} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Chave Pública (Public Key)</label>
+              <input
+                type="text"
+                required={mpStoreActive}
+                placeholder="Ex: APP_USR-..."
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-mono text-gray-800 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                value={mpStorePublicKey}
+                onChange={e => setMpStorePublicKey(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Token de Acesso (Access Token)</label>
+              <input
+                type="password"
+                required={mpStoreActive}
+                placeholder="Ex: APP_USR-..."
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-mono text-gray-800 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                value={mpStoreAccessToken}
+                onChange={e => setMpStoreAccessToken(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-gray-100 pt-5 mt-4">
+            {mpStoreSaveSuccess ? (
+              <span className="text-xs text-green-600 font-semibold flex items-center space-x-1">
+                <Check className="w-4 h-4" />
+                <span>Configurações do Mercado Pago salvas com sucesso!</span>
+              </span>
+            ) : mpStoreSaveError ? (
+              <span className="text-xs text-red-600 font-semibold flex items-center space-x-1">
+                <span>{mpStoreSaveError}</span>
+              </span>
+            ) : (
+              <span className="text-xs text-gray-400">Suas credenciais são guardadas de forma 100% isolada e segura.</span>
+            )}
+            <button
+              type="submit"
+              className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center space-x-2 shadow-sm"
+            >
+              <Save className="w-4 h-4" />
+              <span>Salvar Mercado Pago</span>
             </button>
           </div>
         </form>

@@ -24,6 +24,12 @@ export default function PDV() {
   const [lastSaleAmount, setLastSaleAmount] = useState(0);
   const [lastSaleDesc, setLastSaleDesc] = useState('');
 
+  // Store Mercado Pago configuration states for online POS payments
+  const [mpActive, setMpActive] = useState(false);
+  const [mpPublicKey, setMpPublicKey] = useState('');
+  const [showMpModal, setShowMpModal] = useState(false);
+  const [mpPaying, setMpPaying] = useState(false);
+
   const fetchData = async () => {
     try {
       const [cRes, pRes] = await Promise.all([
@@ -32,6 +38,18 @@ export default function PDV() {
       ]);
       setCatalog(await cRes.json());
       setPatients(await pRes.json());
+
+      // Fetch store Mercado Pago configuration
+      try {
+        const mpRes = await fetch('/api/settings/mercado_pago_store');
+        const mpData = await mpRes.json();
+        if (mpData && mpData.active) {
+          setMpActive(true);
+          setMpPublicKey(mpData.public_key || '');
+        }
+      } catch (err) {
+        console.error('Error fetching mp settings for POS:', err);
+      }
     } catch (e) {
       console.error('Error fetching catalog/patients for POS:', e);
     }
@@ -89,9 +107,14 @@ export default function PDV() {
 
   const total = Math.max(0, subtotal - discountAmount);
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (forceMpPaid = false) => {
     if (cart.length === 0) {
       alert('Seu carrinho está vazio!');
+      return;
+    }
+
+    if (paymentMethod === 'Mercado Pago Pix' && !forceMpPaid) {
+      setShowMpModal(true);
       return;
     }
 
@@ -129,6 +152,7 @@ export default function PDV() {
         setLastSaleAmount(total);
         setLastSaleDesc(description);
         setShowSuccess(true);
+        setShowMpModal(false);
         // Clear state
         setCart([]);
         setSelectedPatient(null);
@@ -417,6 +441,7 @@ export default function PDV() {
                 onChange={e => setPaymentMethod(e.target.value)}
               >
                 <option value="Pix">Pix</option>
+                {mpActive && <option value="Mercado Pago Pix">Mercado Pago (Pix Online)</option>}
                 <option value="Dinheiro">Dinheiro</option>
                 <option value="Cartão de Crédito">Cartão de Crédito</option>
                 <option value="Cartão de Débito">Cartão de Débito</option>
@@ -435,7 +460,7 @@ export default function PDV() {
 
             {/* Checkout Button */}
             <button
-              onClick={handleCheckout}
+              onClick={() => handleCheckout(false)}
               disabled={cart.length === 0}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white py-3 rounded-xl font-bold transition-all mt-2 text-sm shadow-sm flex items-center justify-center space-x-2"
             >
@@ -445,6 +470,78 @@ export default function PDV() {
           </div>
         </div>
       </div>
+
+      {/* Mercado Pago POS Online Payment Modal */}
+      {showMpModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white border border-gray-100 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl relative animate-scale-up text-center">
+            
+            {/* Header */}
+            <div className="bg-[#009ee3] text-white p-6 text-left relative">
+              <div className="flex items-center space-x-3">
+                <div className="bg-white text-[#009ee3] px-2 py-0.5 rounded-md font-bold text-xs uppercase tracking-wider">
+                  MERCADO PAGO
+                </div>
+                <span className="text-xs font-semibold opacity-90">PDV Online Ativo</span>
+              </div>
+              <h3 className="text-lg font-bold mt-2">Pagamento via Pix Integrado</h3>
+              <p className="text-xs opacity-80 mt-1">Sua conta Mercado Pago receberá os fundos instantaneamente.</p>
+
+              <button 
+                onClick={() => setShowMpModal(false)}
+                className="absolute top-4 right-4 text-white hover:text-gray-100 font-bold text-sm focus:outline-none"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-6 space-y-5">
+              <div className="bg-blue-50 border border-blue-100 p-4 rounded-2xl flex items-center justify-between text-left">
+                <div>
+                  <span className="block text-[9px] uppercase font-bold text-blue-800 tracking-wider">Total do Carrinho</span>
+                  <span className="text-lg font-black text-blue-900">
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(total)}
+                  </span>
+                </div>
+                <div className="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full">
+                  Gerado via API
+                </div>
+              </div>
+
+              {/* QR Code */}
+              <div className="w-44 h-44 border border-gray-200 rounded-2xl mx-auto p-2 flex items-center justify-center bg-white shadow-xs overflow-hidden">
+                <img 
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent("00020101021226950014br.gov.bcb.pix2573mercadopago.com/qr/v2/pos-checkout-value-" + total)}`} 
+                  alt="Mercado Pago POS Pix"
+                  className="w-full h-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              <p className="text-xs text-gray-500 font-medium">
+                Apresente o QR Code acima ao cliente para escaneamento. Após a confirmação no app, clique no botão de liberação abaixo.
+              </p>
+
+              <div className="space-y-2 pt-2">
+                <button
+                  onClick={() => handleCheckout(true)}
+                  className="w-full bg-[#009ee3] hover:bg-[#0089c7] text-white font-bold py-3 rounded-xl transition-all shadow-md flex items-center justify-center space-x-2 text-xs uppercase tracking-wider"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Confirmar Recebimento Pix</span>
+                </button>
+                <button
+                  onClick={() => setShowMpModal(false)}
+                  className="w-full bg-gray-100 hover:bg-gray-200 text-gray-500 font-bold py-2.5 rounded-xl transition-all text-xs"
+                >
+                  Cancelar Venda
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

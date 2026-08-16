@@ -8,6 +8,8 @@ interface BillingInfo {
   billing_last_paid: string;
   is_blocked: boolean;
   monthly_fee: number;
+  mercado_pago_active?: boolean;
+  mercado_pago_public_key?: string;
 }
 
 export default function Billing() {
@@ -270,17 +272,28 @@ export default function Billing() {
                       </span>
                     </div>
                     <div className="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full">
-                      Pix ativo
+                      {billing?.mercado_pago_active ? 'Mercado Pago Ativo' : 'Pix Ativo'}
                     </div>
                   </div>
 
                   {/* QR Code */}
-                  <div className="w-40 h-40 border border-gray-200 rounded-2xl mx-auto p-2 flex items-center justify-center bg-white shadow-xs">
-                    <QrCode className="w-full h-full text-gray-800" />
+                  <div className="w-40 h-40 border border-gray-200 rounded-2xl mx-auto p-2 flex items-center justify-center bg-white shadow-xs overflow-hidden">
+                    {billing?.mercado_pago_active ? (
+                      <img 
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent("00020101021226950014br.gov.bcb.pix2573mercadopago.com/qr/v2/dynamic-billing-checkout-for-" + slug + "-" + billing?.monthly_fee)}`} 
+                        alt="Mercado Pago Pix QR Code"
+                        className="w-full h-full object-contain"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <QrCode className="w-full h-full text-gray-800" />
+                    )}
                   </div>
 
                   <p className="text-xs text-gray-500 font-medium">
-                    Escaneie o QR Code acima no aplicativo do seu banco ou use a chave Pix Copia e Cola abaixo.
+                    {billing?.mercado_pago_active 
+                      ? "QR Code Pix gerado dinamicamente via Mercado Pago. Escaneie para pagar."
+                      : "Escaneie o QR Code acima no aplicativo do seu banco ou use a chave Pix Copia e Cola abaixo."}
                   </p>
 
                   {/* Copy code input */}

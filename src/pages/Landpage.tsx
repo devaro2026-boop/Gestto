@@ -80,6 +80,15 @@ export default function Landpage() {
   const [msgError, setMsgError] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
 
+  // Mercado Pago HUB Integration Settings State
+  const [mpActive, setMpActive] = useState(false);
+  const [mpPublicKey, setMpPublicKey] = useState('');
+  const [mpAccessToken, setMpAccessToken] = useState('');
+  const [mpClientId, setMpClientId] = useState('');
+  const [mpClientSecret, setMpClientSecret] = useState('');
+  const [mpSaveSuccess, setMpSaveSuccess] = useState(false);
+  const [mpSaveError, setMpSaveError] = useState('');
+
   // QR Code Utility Handlers
   const handleCopyPortalLink = (slug: string) => {
     const url = `${window.location.origin}/loja/${slug}/portal`;
@@ -227,9 +236,52 @@ export default function Landpage() {
       .finally(() => setLoading(false));
   };
 
+  const fetchMpConfig = () => {
+    fetch('/api/hub/settings/mercado_pago')
+      .then(res => res.json())
+      .then(data => {
+        if (data) {
+          setMpActive(!!data.active);
+          setMpPublicKey(data.public_key || '');
+          setMpAccessToken(data.access_token || '');
+          setMpClientId(data.client_id || '');
+          setMpClientSecret(data.client_secret || '');
+        }
+      })
+      .catch(err => console.error("Error loading MP configuration", err));
+  };
+
+  const handleSaveMpConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMpSaveSuccess(false);
+    setMpSaveError('');
+    try {
+      const res = await fetch('/api/hub/settings/mercado_pago', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          active: mpActive,
+          public_key: mpPublicKey,
+          access_token: mpAccessToken,
+          client_id: mpClientId,
+          client_secret: mpClientSecret
+        })
+      });
+      if (res.ok) {
+        setMpSaveSuccess(true);
+        setTimeout(() => setMpSaveSuccess(false), 3000);
+      } else {
+        setMpSaveError('Erro ao salvar as configurações.');
+      }
+    } catch (err) {
+      setMpSaveError('Erro de rede ao conectar com o servidor.');
+    }
+  };
+
   useEffect(() => {
     if (googleUser) {
       fetchClinics();
+      fetchMpConfig();
     }
   }, [googleUser]);
 
@@ -1052,6 +1104,101 @@ export default function Landpage() {
               >
                 <Send className="w-4 h-4" />
                 <span>{sendingMsg ? 'Enviando avisos...' : 'Disparar para Lojas'}</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Mercado Pago Super-Admin Settings panel */}
+          <div className="bg-white border border-[#ebdcd0]/60 rounded-3xl p-6 md:p-8 shadow-sm text-left mt-6">
+            <div className="flex items-center space-x-2 pb-3 border-b border-gray-100 mb-5">
+              <DollarSign className="w-5 h-5 text-[#a38e74]" />
+              <div>
+                <h3 className="text-base font-extrabold text-gray-900 tracking-tight">Integração Mercado Pago (Assinaturas)</h3>
+                <p className="text-[10px] text-gray-500 mt-0.5">Gerencie os recebimentos automáticos das assinaturas da plataforma.</p>
+              </div>
+            </div>
+
+            {mpSaveSuccess && (
+              <div className="bg-emerald-50 border border-emerald-100 p-3 rounded-xl text-xs text-emerald-700 font-bold mb-4 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Configurações do Mercado Pago salvas com sucesso!</span>
+              </div>
+            )}
+
+            {mpSaveError && (
+              <div className="bg-red-50 border border-red-100 p-3 rounded-xl text-xs text-red-700 font-bold mb-4">
+                {mpSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveMpConfig} className="space-y-4">
+              <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-2xl border border-gray-100">
+                <div>
+                  <label className="text-xs font-bold text-gray-800">Status do Gateway</label>
+                  <p className="text-[10px] text-gray-400 mt-0.5">Ativar ou desativar cobrança dinâmica via Mercado Pago</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMpActive(!mpActive)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${mpActive ? 'bg-[#a38e74]' : 'bg-gray-200'}`}
+                >
+                  <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${mpActive ? 'translate-x-5' : 'translate-x-0'}`} />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Mercado Pago Chave Pública (Public Key)</label>
+                <input
+                  type="text"
+                  required={mpActive}
+                  value={mpPublicKey}
+                  onChange={e => setMpPublicKey(e.target.value)}
+                  placeholder="Ex: APP_USR-f349f..."
+                  className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Mercado Pago Token de Acesso (Access Token)</label>
+                <input
+                  type="password"
+                  required={mpActive}
+                  value={mpAccessToken}
+                  onChange={e => setMpAccessToken(e.target.value)}
+                  placeholder="Ex: APP_USR-8238..."
+                  className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Client ID (Opcional)</label>
+                  <input
+                    type="text"
+                    value={mpClientId}
+                    onChange={e => setMpClientId(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Client Secret (Opcional)</label>
+                  <input
+                    type="password"
+                    value={mpClientSecret}
+                    onChange={e => setMpClientSecret(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-gray-900 hover:bg-gray-800 text-white font-bold py-3 rounded-xl transition-all shadow-md flex items-center justify-center space-x-2 text-xs uppercase tracking-wider mt-4"
+              >
+                <Check className="w-4 h-4" />
+                <span>Salvar Configuração MP</span>
               </button>
             </form>
           </div>

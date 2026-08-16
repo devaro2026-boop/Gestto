@@ -126,6 +126,13 @@ async function initDb() {
     );
   `);
 
+  await rawDb.execute(`
+    CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+    );
+  `);
+
   // Fallback migrations to add columns if they don't exist
   try { await rawDb.execute("ALTER TABLE clinics ADD COLUMN slug TEXT"); } catch(e){}
   try { await rawDb.execute("ALTER TABLE clinics ADD COLUMN admin_email TEXT"); } catch(e){}
@@ -1010,6 +1017,42 @@ async function startServer() {
     }
   });
 
+  // Get Hub-level Mercado Pago configuration
+  app.get("/api/hub/settings/mercado_pago", async (req, res) => {
+    try {
+      const result = await rawDb.execute({
+        sql: "SELECT value FROM settings WHERE key = 'mercado_pago_hub'",
+        args: []
+      });
+      if (result.rows.length === 0) {
+        return res.json({
+          active: false,
+          public_key: '',
+          access_token: '',
+          client_id: '',
+          client_secret: ''
+        });
+      }
+      res.json(JSON.parse(result.rows[0].value as string));
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Update Hub-level Mercado Pago configuration
+  app.post("/api/hub/settings/mercado_pago", async (req, res) => {
+    try {
+      const valueStr = JSON.stringify(req.body);
+      await rawDb.execute({
+        sql: "INSERT OR REPLACE INTO settings (key, value) VALUES ('mercado_pago_hub', ?)",
+        args: [valueStr]
+      });
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   // ==========================================
   // STORE BILLING & MESSAGES CLIENT ENDPOINTS
   // ==========================================
@@ -1034,12 +1077,29 @@ async function startServer() {
 
       const info = result.rows[0];
       const feeVal = (info.monthly_fee !== undefined && info.monthly_fee !== null) ? Number(info.monthly_fee) : 149.90;
+
+      // Get global Mercado Pago settings to see if it is active
+      let mpHubActive = false;
+      let mpHubPublicKey = "";
+      try {
+        const mpRes = await rawDb.execute("SELECT value FROM settings WHERE key = 'mercado_pago_hub'");
+        if (mpRes.rows.length > 0) {
+          const parsed = JSON.parse(mpRes.rows[0].value as string);
+          mpHubActive = !!parsed.active;
+          mpHubPublicKey = parsed.public_key || "";
+        }
+      } catch (err) {
+        console.error("Error checking mp hub settings for billing:", err);
+      }
+
       res.json({
         billing_status: info.billing_status || 'pago',
         billing_due_date: info.billing_due_date || '',
         billing_last_paid: info.billing_last_paid || '',
         is_blocked: info.is_blocked === 1,
-        monthly_fee: feeVal
+        monthly_fee: feeVal,
+        mercado_pago_active: mpHubActive,
+        mercado_pago_public_key: mpHubPublicKey
       });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
