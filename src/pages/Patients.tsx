@@ -8,6 +8,10 @@ export default function Patients() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
+  const [limit] = useState(20);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -17,15 +21,31 @@ export default function Patients() {
     birth_date: ''
   });
 
-  const fetchPatients = async () => {
+  const fetchPatients = async (reset = false) => {
     try {
-      const res = await fetch('/api/patients');
+      const currentOffset = reset ? 0 : offset;
+      const res = await fetch(`/api/patients?search=${encodeURIComponent(search)}&limit=${limit}&offset=${currentOffset}`);
       const data = await res.json();
-      setPatients(Array.isArray(data) ? data : []);
+      
+      if (Array.isArray(data)) {
+        if (reset) {
+          setPatients(data);
+          setOffset(data.length);
+        } else {
+          setPatients(prev => [...prev, ...data]);
+          setOffset(prev => prev + data.length);
+        }
+        setHasMore(data.length === limit);
+      }
     } catch (e) { console.error(e); }
   };
 
-  useEffect(() => { fetchPatients(); }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchPatients(true);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,7 +65,7 @@ export default function Patients() {
     setShowForm(false);
     setEditingId(null);
     setFormData({ name: '', phone: '', email: '', cpf: '', birth_date: '' });
-    fetchPatients();
+    fetchPatients(true);
   };
 
   const handleEdit = (e: React.MouseEvent, p: Patient) => {
@@ -65,7 +85,7 @@ export default function Patients() {
     e.preventDefault();
     if (confirm('Tem certeza que deseja excluir este paciente?')) {
       await fetch(`/api/patients/${id}`, { method: 'DELETE' });
-      fetchPatients();
+      fetchPatients(true);
     }
   };
 
@@ -138,7 +158,13 @@ export default function Patients() {
         <div className="p-4 border-b border-gray-50">
           <div className="relative max-w-md">
             <Search className="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-            <input type="text" placeholder="Buscar pacientes..." className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+            <input 
+              type="text" 
+              placeholder="Buscar pacientes..." 
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" 
+            />
           </div>
         </div>
         <div className="max-h-[60vh] overflow-y-auto">
@@ -178,6 +204,17 @@ export default function Patients() {
               <li className="p-8 text-center text-gray-500">Nenhum paciente cadastrado.</li>
             )}
           </ul>
+          
+          {hasMore && patients.length > 0 && (
+            <div className="p-4 border-t border-gray-50 text-center">
+              <button 
+                onClick={() => fetchPatients(false)}
+                className="px-6 py-2 border border-gray-200 hover:bg-gray-50 font-semibold text-xs uppercase tracking-wider text-gray-700 rounded-xl transition-colors cursor-pointer"
+              >
+                Carregar Mais Clientes
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

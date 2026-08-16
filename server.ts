@@ -448,6 +448,26 @@ async function createStoreTables(slug: string, targetDb: any = rawDb) {
       })]
     });
   }
+
+  // Optimize with High-Performance Database Indexes to speed up queries
+  const indexes = [
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}patients_name ON ${prefix}patients(name)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}patients_phone ON ${prefix}patients(phone)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}appointments_patient ON ${prefix}appointments(patient_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}appointments_date ON ${prefix}appointments(date)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}financial_patient ON ${prefix}financial(patient_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}financial_date ON ${prefix}financial(date)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}budgets_patient ON ${prefix}budgets(patient_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}budget_items_budget ON ${prefix}budget_items(budget_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_${prefix}client_notifications_patient ON ${prefix}client_notifications(patient_id)`
+  ];
+  for (const idxSql of indexes) {
+    try {
+      await targetDb.execute(idxSql);
+    } catch (e) {
+      console.error(`[Index Setup] Error creating index for ${slug}:`, e);
+    }
+  }
 }
 
 async function transitionExistingData() {
@@ -561,6 +581,28 @@ async function runDataCleanup() {
       sql: "DELETE FROM client_notifications WHERE datetime(created_at) < datetime(?)",
       args: [`${cutoffStr} 00:00:00`]
     });
+
+    // Clean up old budgets and cascadingly delete their budget items
+    const oldBudgets = await db.execute({
+      sql: "SELECT id FROM budgets WHERE datetime(created_at) < datetime(?)",
+      args: [`${cutoffStr} 00:00:00`]
+    });
+    for (const bRow of oldBudgets.rows) {
+      await db.execute({
+        sql: "DELETE FROM budget_items WHERE budget_id = ?",
+        args: [bRow.id]
+      });
+    }
+    await db.execute({
+      sql: "DELETE FROM budgets WHERE datetime(created_at) < datetime(?)",
+      args: [`${cutoffStr} 00:00:00`]
+    });
+
+    // Clean up any remaining orphan budget items whose parent budgets no longer exist
+    await db.execute(`
+      DELETE FROM budget_items 
+      WHERE budget_id NOT IN (SELECT id FROM budgets)
+    `);
 
   } catch (err) {
     console.error("[Cleanup] Error running automatic cleanup for active store:", err);
@@ -1245,10 +1287,28 @@ async function startServer() {
   });
 
   app.delete("/api/patients/:id", async (req, res) => {
+    const patientId = req.params.id;
     try {
+      // Cascade delete child records of the patient to avoid orphan records in DB
+      await db.execute({ sql: "DELETE FROM appointments WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM financial WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM anamnesis WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM photos WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM consent_forms WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM packages WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM client_notifications WHERE patient_id = ?", args: [patientId] });
+
+      // Clean up budgets & budget items
+      const budgetsResult = await db.execute({ sql: "SELECT id FROM budgets WHERE patient_id = ?", args: [patientId] });
+      for (const bRow of budgetsResult.rows) {
+        await db.execute({ sql: "DELETE FROM budget_items WHERE budget_id = ?", args: [bRow.id] });
+      }
+      await db.execute({ sql: "DELETE FROM budgets WHERE patient_id = ?", args: [patientId] });
+
+      // Finally delete patient
       await db.execute({
         sql: "DELETE FROM patients WHERE id = ?",
-        args: [req.params.id]
+        args: [patientId]
       });
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
