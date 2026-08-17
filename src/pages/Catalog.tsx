@@ -33,6 +33,7 @@ export default function Catalog() {
   const [profName, setProfName] = useState('');
   const [profRole, setProfRole] = useState('');
   const [profAvatar, setProfAvatar] = useState('');
+  const [profCommission, setProfCommission] = useState('0');
   const [profEditingId, setProfEditingId] = useState<number | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -118,7 +119,8 @@ export default function Catalog() {
       name: profName,
       role: profRole,
       avatar_url: profAvatar || null,
-      rating: 5.0
+      rating: 5.0,
+      commission_percentage: Number(profCommission) || 0
     };
 
     if (profEditingId) {
@@ -138,6 +140,7 @@ export default function Catalog() {
     setProfName('');
     setProfRole('');
     setProfAvatar('');
+    setProfCommission('0');
     setProfEditingId(null);
     setShowProfForm(false);
     fetchProfessionals();
@@ -147,8 +150,35 @@ export default function Catalog() {
     setProfName(prof.name);
     setProfRole(prof.role);
     setProfAvatar(prof.avatar_url || '');
+    setProfCommission(String(prof.commission_percentage || 0));
     setProfEditingId(prof.id);
     setShowProfForm(true);
+  };
+
+  const handlePayCommission = async (prof: Professional) => {
+    const acc = prof.accumulated_commission || 0;
+    if (acc <= 0) {
+      alert('Nenhum valor acumulado para este profissional.');
+      return;
+    }
+    const fmtAcc = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(acc);
+    if (confirm(`Deseja registrar o pagamento de ${fmtAcc} em comissão acumulada para ${prof.name}? Isso gerará uma saída no financeiro.`)) {
+      try {
+        const res = await fetch(`/api/professionals/${prof.id}/pay-commission`, {
+          method: 'POST'
+        });
+        if (res.ok) {
+          alert('Comissão paga e registrada no financeiro com sucesso!');
+          fetchProfessionals();
+        } else {
+          const errData = await res.json();
+          alert(`Erro: ${errData.error}`);
+        }
+      } catch (err) {
+        console.error('Error paying commission:', err);
+        alert('Erro ao processar o pagamento da comissão.');
+      }
+    }
   };
 
   const handleProfDelete = async (id: number) => {
@@ -429,7 +459,7 @@ export default function Catalog() {
           {showProfForm && (
             <div className="bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-emerald-100 bg-emerald-50/5 mb-6 md:mb-8">
               <h3 className="text-lg font-semibold text-gray-800 mb-4">{profEditingId ? 'Editar Profissional' : 'Cadastrar Profissional'}</h3>
-              <form onSubmit={handleProfSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+              <form onSubmit={handleProfSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Nome Completo</label>
                   <input 
@@ -452,9 +482,23 @@ export default function Catalog() {
                     onChange={e => setProfRole(e.target.value)} 
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Comissão (%)</label>
+                  <input 
+                    type="number" 
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    required
+                    placeholder="Ex: 20" 
+                    className="w-full p-2.5 border border-gray-300 rounded-xl focus:border-emerald-500 outline-none text-sm font-medium" 
+                    value={profCommission} 
+                    onChange={e => setProfCommission(e.target.value)} 
+                  />
+                </div>
                 
                 {/* Advanced File Upload for Professional Image */}
-                <div className="md:col-span-2">
+                <div className="md:col-span-3">
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Foto de Perfil do Profissional</label>
                   
                   <div className="flex flex-col sm:flex-row items-center gap-5 p-4 border-2 border-dashed border-gray-200 rounded-2xl bg-gray-50/50 hover:bg-gray-50 transition-colors">
@@ -506,7 +550,7 @@ export default function Catalog() {
                   </div>
                 </div>
 
-                <div className="md:col-span-2 flex justify-end mt-2">
+                <div className="md:col-span-3 flex justify-end mt-2">
                   <button type="submit" className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl font-semibold text-sm transition-colors">
                     Salvar Profissional
                   </button>
@@ -544,20 +588,44 @@ export default function Catalog() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-6 sm:w-1/3">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-6 sm:w-2/3">
+                      <div className="text-left sm:text-right">
+                        <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold px-2.5 py-1 rounded-full">
+                          {prof.commission_percentage || 0}%
+                        </span>
+                        <p className="text-[10px] text-gray-400 font-medium mt-1">Comissão</p>
+                      </div>
+
+                      <div className="text-left sm:text-right min-w-[120px]">
+                        <span className="inline-flex items-center gap-1 text-sm font-black text-gray-900 bg-gray-50 border border-gray-100 px-2.5 py-1 rounded-full">
+                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(prof.accumulated_commission || 0)}
+                        </span>
+                        <p className="text-[10px] text-gray-400 font-medium mt-1">Acumulado</p>
+                        
+                        {(prof.accumulated_commission || 0) > 0 && (
+                          <button
+                            onClick={() => handlePayCommission(prof)}
+                            className="mt-1.5 text-[9px] font-black uppercase tracking-wider bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded-lg transition-colors shadow-xs cursor-pointer flex items-center justify-center space-x-1 w-full"
+                          >
+                            <span>Pagar Comissão</span>
+                          </button>
+                        )}
+                      </div>
+
                       <div className="text-left sm:text-right">
                         <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold px-2.5 py-1 rounded-full">
                           <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
                           <span>{prof.rating ? Number(prof.rating).toFixed(1) : '5.0'}</span>
                         </span>
-                        <p className="text-[10px] text-gray-400 font-medium mt-1">Classificação Geral</p>
+                        <p className="text-[10px] text-gray-400 font-medium mt-1">Classificação</p>
                       </div>
-                      <div className="flex items-center space-x-2">
-                        <button onClick={() => handleProfEdit(prof)} className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors">
-                          <Edit3 className="w-4 h-4 md:w-5 md:h-5" />
+
+                      <div className="flex items-center space-x-1 bg-gray-50 border border-gray-100 p-1.5 rounded-xl">
+                        <button onClick={() => handleProfEdit(prof)} className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Editar">
+                          <Edit3 className="w-4 h-4" />
                         </button>
-                        <button onClick={() => handleProfDelete(prof.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                          <Trash2 className="w-4 h-4 md:w-5 md:h-5" />
+                        <button onClick={() => handleProfDelete(prof.id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>

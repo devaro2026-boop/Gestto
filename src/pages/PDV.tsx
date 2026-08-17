@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { CatalogItem, Patient } from '../types';
+import { CatalogItem, Patient, Professional } from '../types';
 import { ShoppingCart, User, Plus, Minus, Trash2, Search, Percent, CheckCircle2, DollarSign } from 'lucide-react';
 import { format } from 'date-fns';
 import NotificationBell from '../components/NotificationBell';
@@ -13,6 +13,8 @@ interface CartItem {
 export default function PDV() {
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [professionals, setProfessionals] = useState<Professional[]>([]);
+  const [selectedProfessionalId, setSelectedProfessionalId] = useState<string>('');
   const [searchTerm, setSearchTerm] = useState('');
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
@@ -32,12 +34,14 @@ export default function PDV() {
 
   const fetchData = async () => {
     try {
-      const [cRes, pRes] = await Promise.all([
+      const [cRes, pRes, profRes] = await Promise.all([
         fetch('/api/catalog'),
-        fetch('/api/patients')
+        fetch('/api/patients'),
+        fetch('/api/professionals')
       ]);
       setCatalog(await cRes.json());
       setPatients(await pRes.json());
+      setProfessionals(await profRes.json());
 
       // Fetch store Mercado Pago configuration
       try {
@@ -134,6 +138,7 @@ export default function PDV() {
       payment_method: paymentMethod,
       status: 'paid',
       date: format(new Date(), 'yyyy-MM-dd'),
+      professional_id: selectedProfessionalId ? Number(selectedProfessionalId) : null,
       items: cart.map(ci => ({
         id: ci.item.id,
         quantity: ci.quantity,
@@ -156,6 +161,7 @@ export default function PDV() {
         // Clear state
         setCart([]);
         setSelectedPatient(null);
+        setSelectedProfessionalId('');
         setDiscountValue(0);
         setClientSearchTerm('');
         setSearchTerm('');
@@ -427,6 +433,26 @@ export default function PDV() {
                   onChange={e => setDiscountValue(Number(e.target.value) || 0)}
                 />
               </div>
+            </div>
+
+            {/* Professional Selection */}
+            <div className="flex items-center justify-between gap-2 pt-1.5">
+              <div className="flex items-center space-x-1 text-xs text-gray-600">
+                <User className="w-3.5 h-3.5 text-gray-400" />
+                <span>Profissional:</span>
+              </div>
+              <select
+                className="p-1 border border-gray-200 rounded text-xs outline-none bg-white text-gray-700 font-semibold max-w-[150px] truncate"
+                value={selectedProfessionalId}
+                onChange={e => setSelectedProfessionalId(e.target.value)}
+              >
+                <option value="">Nenhum</option>
+                {professionals.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.commission_percentage || 0}%)
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Payment Method */}

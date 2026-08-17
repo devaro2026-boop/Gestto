@@ -30,6 +30,8 @@ export default function TransactionFormModal({
   const [responsible, setResponsible] = useState('MIRIA ROCHELLE APRIGIO DOS SANTOS');
   const [category, setCategory] = useState('Outros');
   const [costCenter, setCostCenter] = useState('Geral');
+  const [professionals, setProfessionals] = useState<any[]>([]);
+  const [professionalId, setProfessionalId] = useState('');
   
   // Apportionment states (Rateio)
   const [enableApportionment, setEnableApportionment] = useState(false);
@@ -66,6 +68,16 @@ export default function TransactionFormModal({
     'OUTRO OPERADOR'
   ];
 
+  // Load professionals list when modal is opened
+  useEffect(() => {
+    if (isOpen) {
+      fetch('/api/professionals')
+        .then(res => res.json())
+        .then(data => setProfessionals(Array.isArray(data) ? data : []))
+        .catch(err => console.error("Error loading professionals in modal:", err));
+    }
+  }, [isOpen]);
+
   // Set default values when editing or opening
   useEffect(() => {
     if (editingRecord) {
@@ -85,6 +97,7 @@ export default function TransactionFormModal({
       setAccountCard(editingRecord.account_card || '');
       setInstallments(editingRecord.installments || 'À vista');
       setIsCompleted(editingRecord.status === 'paid');
+      setProfessionalId(editingRecord.professional_id ? String(editingRecord.professional_id) : '');
       
       if (editingRecord.apportionment) {
         try {
@@ -118,6 +131,7 @@ export default function TransactionFormModal({
       setIsCompleted(false);
       setShowMoreOptions(false);
       setNotes('');
+      setProfessionalId('');
     }
     setValidationError('');
   }, [editingRecord, isOpen, wallets]);
@@ -188,7 +202,8 @@ export default function TransactionFormModal({
       apportionment: enableApportionment ? apportionments : null,
       installments,
       account_card: accountCard,
-      notes
+      notes,
+      professional_id: professionalId ? Number(professionalId) : null
     };
 
     onSave(payload, saveAndNew);
@@ -355,6 +370,25 @@ export default function TransactionFormModal({
                 </select>
               </div>
             </div>
+
+            {/* Professional (for Commission) */}
+            {type === 'income' && (
+              <div className="space-y-1.5 mt-2">
+                <label className="block text-[10px] font-extrabold uppercase tracking-widest text-[#a89070] font-black">Profissional Vinculado (para Comissão)</label>
+                <select
+                  value={professionalId}
+                  onChange={e => setProfessionalId(e.target.value)}
+                  className="w-full text-xs md:text-sm px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:bg-white focus:border-[#c5b49f] font-semibold text-gray-800 bg-white"
+                >
+                  <option value="">Nenhum (Sem Comissão)</option>
+                  {professionals.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (Comissão de {p.commission_percentage || 0}%)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Category & Cost Center */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -390,6 +390,8 @@ async function createStoreTables(slug: string, targetDb: any = rawDb) {
         role TEXT,
         rating REAL DEFAULT 5.0,
         avatar_url TEXT,
+        commission_percentage REAL DEFAULT 0.0,
+        accumulated_commission REAL DEFAULT 0.0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
@@ -411,6 +413,23 @@ async function createStoreTables(slug: string, targetDb: any = rawDb) {
   } catch (e) {}
   try {
     await targetDb.execute(`ALTER TABLE ${prefix}appointments ADD COLUMN professional_name TEXT DEFAULT NULL`);
+  } catch (e) {}
+
+  // Add commission fields to professionals and financial tables dynamically
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN commission_percentage REAL DEFAULT 0.0`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN accumulated_commission REAL DEFAULT 0.0`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}financial ADD COLUMN professional_id INTEGER DEFAULT NULL`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}financial ADD COLUMN commission_amount REAL DEFAULT 0.0`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}financial ADD COLUMN commission_status TEXT DEFAULT 'none'`);
   } catch (e) {}
 
   // Seed default professionals if empty
@@ -1466,14 +1485,45 @@ async function startServer() {
   app.post("/api/financial", async (req, res) => {
     const { 
       clinic_id, patient_id, description, amount, type, payment_method, status, date, items,
-      category, cost_center, responsible, apportionment, installments, account_card, due_date, competency_date
+      category, cost_center, responsible, apportionment, installments, account_card, due_date, competency_date,
+      professional_id
     } = req.body;
     try {
+      let calcCommissionAmount = 0;
+      let finalCommissionStatus = 'none';
+      let realProfId = professional_id ? Number(professional_id) : null;
+
+      if (realProfId && (type === 'income' || type === 'receita')) {
+        try {
+          const profRes = await db.execute({
+            sql: "SELECT * FROM professionals WHERE id = ?",
+            args: [realProfId]
+          });
+          if (profRes.rows.length > 0) {
+            const prof = profRes.rows[0];
+            const pct = Number(prof.commission_percentage || 0);
+            if (pct > 0) {
+              calcCommissionAmount = (Number(amount) * pct) / 100;
+              finalCommissionStatus = 'pending';
+              
+              // Add commission to professional's accumulated_commission
+              await db.execute({
+                sql: "UPDATE professionals SET accumulated_commission = accumulated_commission + ? WHERE id = ?",
+                args: [calcCommissionAmount, realProfId]
+              });
+            }
+          }
+        } catch (err) {
+          console.error("Error calculating and adding commission:", err);
+        }
+      }
+
       const result = await db.execute({
         sql: `INSERT INTO financial (
                 clinic_id, patient_id, description, amount, type, payment_method, status, date,
-                category, cost_center, responsible, apportionment, installments, account_card, due_date, competency_date
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                category, cost_center, responsible, apportionment, installments, account_card, due_date, competency_date,
+                professional_id, commission_amount, commission_status
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           clinic_id || 1, 
           patient_id || null, 
@@ -1490,7 +1540,10 @@ async function startServer() {
           installments || 'À vista',
           account_card || '',
           due_date || date,
-          competency_date || date
+          competency_date || date,
+          realProfId,
+          calcCommissionAmount,
+          finalCommissionStatus
         ]
       });
 
@@ -1930,22 +1983,37 @@ async function startServer() {
   });
 
   app.post("/api/professionals", async (req, res) => {
-    const { name, role, rating, avatar_url } = req.body;
+    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO professionals (name, role, rating, avatar_url) VALUES (?, ?, ?, ?)",
-        args: [name, role, rating !== undefined && rating !== null ? Number(rating) : 5.0, avatar_url || null]
+        sql: "INSERT INTO professionals (name, role, rating, avatar_url, commission_percentage, accumulated_commission) VALUES (?, ?, ?, ?, ?, ?)",
+        args: [
+          name, 
+          role, 
+          rating !== undefined && rating !== null ? Number(rating) : 5.0, 
+          avatar_url || null,
+          commission_percentage !== undefined ? Number(commission_percentage) : 0.0,
+          accumulated_commission !== undefined ? Number(accumulated_commission) : 0.0
+        ]
       });
       res.json({ id: Number(result.lastInsertRowid) });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
   });
 
   app.put("/api/professionals/:id", async (req, res) => {
-    const { name, role, rating, avatar_url } = req.body;
+    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission } = req.body;
     try {
       await db.execute({
-        sql: "UPDATE professionals SET name = ?, role = ?, rating = ?, avatar_url = ? WHERE id = ?",
-        args: [name, role, rating !== undefined && rating !== null ? Number(rating) : 5.0, avatar_url || null, req.params.id]
+        sql: "UPDATE professionals SET name = ?, role = ?, rating = ?, avatar_url = ?, commission_percentage = ?, accumulated_commission = COALESCE(?, accumulated_commission) WHERE id = ?",
+        args: [
+          name, 
+          role, 
+          rating !== undefined && rating !== null ? Number(rating) : 5.0, 
+          avatar_url || null,
+          commission_percentage !== undefined ? Number(commission_percentage) : 0.0,
+          accumulated_commission !== undefined ? Number(accumulated_commission) : null,
+          req.params.id
+        ]
       });
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
@@ -1959,6 +2027,80 @@ async function startServer() {
       });
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Pay Accumulated Commission to Professional
+  app.post("/api/professionals/:id/pay-commission", async (req, res) => {
+    try {
+      const profId = req.params.id;
+      const profResult = await db.execute({
+        sql: "SELECT * FROM professionals WHERE id = ?",
+        args: [profId]
+      });
+      
+      if (profResult.rows.length === 0) {
+        res.status(404).json({ error: "Profissional não encontrado" });
+        return;
+      }
+      
+      const prof = profResult.rows[0];
+      const amountToPay = Number(prof.accumulated_commission || 0);
+      
+      if (amountToPay <= 0) {
+        res.status(400).json({ error: "Nenhum valor de comissão acumulado para pagar" });
+        return;
+      }
+      
+      const currentDate = new Date().toISOString().split('T')[0];
+      
+      // 1. Create a dynamic expense in the financial records
+      const finResult = await db.execute({
+        sql: `INSERT INTO financial (
+                clinic_id, description, amount, type, payment_method, status, date,
+                category, cost_center, responsible, installments, account_card, due_date, competency_date,
+                professional_id, commission_amount, commission_status
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          1,
+          `Pagamento de comissão - ${prof.name}`,
+          amountToPay,
+          'despesa',
+          'Pix',
+          'paid',
+          currentDate,
+          'Comissão',
+          'Pessoal',
+          prof.name,
+          'À vista',
+          'Caixa Geral',
+          currentDate,
+          currentDate,
+          profId,
+          0.0,
+          'none'
+        ]
+      });
+
+      // 2. Reset accumulated commission of professional
+      await db.execute({
+        sql: "UPDATE professionals SET accumulated_commission = 0.0 WHERE id = ?",
+        args: [profId]
+      });
+
+      // 3. Mark pending commissions of this professional as paid
+      await db.execute({
+        sql: "UPDATE financial SET commission_status = 'paid' WHERE professional_id = ? AND commission_status = 'pending'",
+        args: [profId]
+      });
+
+      res.json({ 
+        success: true, 
+        amountPaid: amountToPay,
+        financialId: Number(finResult.lastInsertRowid)
+      });
+    } catch (e: any) { 
+      res.status(500).json({ error: e.message }); 
+    }
   });
 
   // Professional Avatar Photo Upload

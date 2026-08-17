@@ -141,6 +141,8 @@ export interface Professional {
   role: string;
   rating?: number;
   avatar_url?: string;
+  commission_percentage?: number;
+  accumulated_commission?: number;
   created_at?: string;
 }
 

@@ -3,8 +3,11 @@ import { Patient } from '../types';
 import { Link } from 'react-router-dom';
 import { Plus, Search, User, Phone, Edit3, Trash2 } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
+import { getActiveStoreSlug } from '../utils/multiStore';
 
 export default function Patients() {
+  const slug = getActiveStoreSlug();
+  const prefix = slug && slug !== 'principal' ? `/loja/${slug}` : '';
   const [patients, setPatients] = useState<Patient[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -171,7 +174,7 @@ export default function Patients() {
           <ul className="divide-y divide-gray-50">
             {patients.map(p => (
               <li key={p.id}>
-                <Link to={`/patients/${p.id}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 hover:bg-gray-50/50 transition-colors gap-3">
+                <Link to={`${prefix}/patients/${p.id}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 hover:bg-gray-50/50 transition-colors gap-3">
                   <div className="flex items-center space-x-3 md:space-x-4">
                     <div className="shrink-0 w-10 h-10 md:w-12 md:h-12 bg-gray-100 rounded-full flex items-center justify-center text-gray-500">
                       <User className="w-5 h-5 md:w-6 md:h-6" />

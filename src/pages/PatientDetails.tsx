@@ -8,9 +8,12 @@ import { User, Image as ImageIcon, FileText, PenTool, CreditCard, ChevronLeft, C
 import { Link } from 'react-router-dom';
 import AnamnesisForm from '../components/AnamnesisForm';
 import BudgetsTab from '../components/BudgetsTab';
+import { getActiveStoreSlug } from '../utils/multiStore';
 
 export default function PatientDetails() {
   const { id } = useParams();
+  const slug = getActiveStoreSlug();
+  const prefix = slug && slug !== 'principal' ? `/loja/${slug}` : '';
   const [patient, setPatient] = useState<Patient | null>(null);
   const [activeTab, setActiveTab] = useState('prontuario');
   
@@ -113,7 +116,7 @@ export default function PatientDetails() {
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto">
-      <Link to="/patients" className="flex items-center text-gray-500 hover:text-gray-900 mb-4 md:mb-6 w-fit text-sm md:text-base">
+      <Link to={`${prefix}/patients`} className="flex items-center text-gray-500 hover:text-gray-900 mb-4 md:mb-6 w-fit text-sm md:text-base">
         <ChevronLeft className="w-4 h-4 md:w-5 md:h-5 mr-1" />
         Voltar para pacientes
       </Link>
