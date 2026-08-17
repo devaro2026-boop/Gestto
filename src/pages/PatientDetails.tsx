@@ -7,6 +7,7 @@ import { Patient, Photo, ConsentForm, Package } from '../types';
 import { User, Image as ImageIcon, FileText, PenTool, CreditCard, ChevronLeft, Camera, Upload, Trash2, Edit3 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import AnamnesisForm from '../components/AnamnesisForm';
+import ApplicationPlanForm from '../components/ApplicationPlanForm';
 import BudgetsTab from '../components/BudgetsTab';
 import { getActiveStoreSlug } from '../utils/multiStore';
 
@@ -141,6 +142,7 @@ export default function PatientDetails() {
       <div className="flex space-x-1 md:space-x-2 border-b border-gray-200 mb-6 md:mb-8 overflow-x-auto scrollbar-hide">
         {[
           { id: 'prontuario', icon: FileText, label: 'Anamnese' },
+          { id: 'plano', icon: FileText, label: 'Plano de Aplicação' },
           { id: 'orcamentos', icon: CreditCard, label: 'Orçamentos' },
           { id: 'fotos', icon: ImageIcon, label: 'Galeria (Antes/Depois)' },
           { id: 'assinatura', icon: PenTool, label: 'Termos e Assinatura' },
@@ -315,6 +317,10 @@ export default function PatientDetails() {
 
         {activeTab === 'prontuario' && (
           <AnamnesisForm patientId={id!} />
+        )}
+        
+        {activeTab === 'plano' && (
+          <ApplicationPlanForm patientId={id!} />
         )}
         
         {activeTab === 'orcamentos' && (

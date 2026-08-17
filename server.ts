@@ -212,6 +212,15 @@ async function createStoreTables(slug: string, targetDb: any = rawDb) {
   `);
 
   await targetDb.execute(`
+    CREATE TABLE IF NOT EXISTS ${prefix}application_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        patient_id INTEGER,
+        content TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  await targetDb.execute(`
     CREATE TABLE IF NOT EXISTS ${prefix}photos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         patient_id INTEGER,
@@ -521,7 +530,7 @@ async function transitionExistingData() {
   // Migrate legacy records (from global un-prefixed tables to prefixed tables)
   const tables = [
     'patients', 'appointments', 'financial', 'packages', 'catalog_items', 
-    'budgets', 'budget_items', 'anamnesis', 'photos', 'consent_forms', 
+    'budgets', 'budget_items', 'anamnesis', 'application_plans', 'photos', 'consent_forms', 
     'settings', 'client_notifications'
   ];
 
@@ -1372,6 +1381,7 @@ async function startServer() {
       await db.execute({ sql: "DELETE FROM appointments WHERE patient_id = ?", args: [patientId] });
       await db.execute({ sql: "DELETE FROM financial WHERE patient_id = ?", args: [patientId] });
       await db.execute({ sql: "DELETE FROM anamnesis WHERE patient_id = ?", args: [patientId] });
+      await db.execute({ sql: "DELETE FROM application_plans WHERE patient_id = ?", args: [patientId] });
       await db.execute({ sql: "DELETE FROM photos WHERE patient_id = ?", args: [patientId] });
       await db.execute({ sql: "DELETE FROM consent_forms WHERE patient_id = ?", args: [patientId] });
       await db.execute({ sql: "DELETE FROM packages WHERE patient_id = ?", args: [patientId] });
@@ -1418,6 +1428,27 @@ async function startServer() {
     try {
       const result = await db.execute({
         sql: "INSERT INTO anamnesis (patient_id, content) VALUES (?, ?)",
+        args: [req.params.id, content]
+      });
+      res.json({ id: Number(result.lastInsertRowid) });
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.get("/api/patients/:id/application-plans", async (req, res) => {
+    try {
+      const result = await db.execute({
+        sql: "SELECT * FROM application_plans WHERE patient_id = ? ORDER BY created_at DESC",
+        args: [req.params.id]
+      });
+      res.json(result.rows);
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.post("/api/patients/:id/application-plans", async (req, res) => {
+    const { content } = req.body;
+    try {
+      const result = await db.execute({
+        sql: "INSERT INTO application_plans (patient_id, content) VALUES (?, ?)",
         args: [req.params.id, content]
       });
       res.json({ id: Number(result.lastInsertRowid) });
@@ -1868,6 +1899,27 @@ async function startServer() {
     try {
       const result = await db.execute({
         sql: "INSERT INTO anamnesis (patient_id, content) VALUES (?, ?)",
+        args: [req.params.id, content]
+      });
+      res.json({ id: Number(result.lastInsertRowid) });
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.get("/api/patients/:id/application-plans", async (req, res) => {
+    try {
+      const result = await db.execute({
+        sql: "SELECT * FROM application_plans WHERE patient_id = ? ORDER BY created_at DESC",
+        args: [req.params.id]
+      });
+      res.json(result.rows);
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.post("/api/patients/:id/application-plans", async (req, res) => {
+    const { content } = req.body; // JSON string
+    try {
+      const result = await db.execute({
+        sql: "INSERT INTO application_plans (patient_id, content) VALUES (?, ?)",
         args: [req.params.id, content]
       });
       res.json({ id: Number(result.lastInsertRowid) });
@@ -2490,7 +2542,7 @@ async function startServer() {
   // Backup & Restore
   app.get("/api/backup", async (req, res) => {
     try {
-      const tables = ['clinics', 'patients', 'appointments', 'financial', 'packages', 'catalog_items', 'budgets', 'budget_items', 'anamnesis', 'photos', 'settings', 'client_notifications'];
+      const tables = ['clinics', 'patients', 'appointments', 'financial', 'packages', 'catalog_items', 'budgets', 'budget_items', 'anamnesis', 'application_plans', 'photos', 'settings', 'client_notifications'];
       const data: Record<string, any[]> = {};
       for (const t of tables) {
         const result = await db.execute(`SELECT * FROM ${t}`);
@@ -2504,7 +2556,7 @@ async function startServer() {
     const { data } = req.body;
     if (!data) return res.status(400).json({ error: "Invalid backup data" });
     try {
-      const tables = ['budget_items', 'budgets', 'photos', 'anamnesis', 'financial', 'packages', 'appointments', 'patients', 'catalog_items', 'clinics', 'settings', 'client_notifications'];
+      const tables = ['budget_items', 'budgets', 'photos', 'anamnesis', 'application_plans', 'financial', 'packages', 'appointments', 'patients', 'catalog_items', 'clinics', 'settings', 'client_notifications'];
       for (const t of tables) {
         await db.execute(`DELETE FROM ${t}`);
       }
