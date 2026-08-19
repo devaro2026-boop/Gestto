@@ -7,6 +7,10 @@ export function getActiveStoreSlug(): string {
   return localStorage.getItem('active_store_slug') || 'principal';
 }
 
+export function getActiveStoreType(): string {
+  return localStorage.getItem('active_store_type') || 'ambos';
+}
+
 export function setupFetchOverride() {
   const originalFetch = window.fetch;
   if (!originalFetch) return;

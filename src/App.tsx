@@ -39,10 +39,15 @@ function AppContent() {
           return res.json();
         })
         .then(data => {
-          if (data && data.is_blocked) {
-            setIsBlocked(true);
-          } else {
-            setIsBlocked(false);
+          if (data) {
+            if (data.store_type) {
+              localStorage.setItem('active_store_type', data.store_type);
+            }
+            if (data.is_blocked) {
+              setIsBlocked(true);
+            } else {
+              setIsBlocked(false);
+            }
           }
         })
         .catch(err => {

@@ -20,6 +20,7 @@ interface Clinic {
   is_blocked: number;
   created_at: string;
   monthly_fee?: number;
+  store_type?: 'salao' | 'clinica' | 'ambos';
 }
 
 // Allowed accounts for super-admin Hub access
@@ -52,6 +53,7 @@ export default function Landpage() {
   const [regDbUrl, setRegDbUrl] = useState('');
   const [regDbToken, setRegDbToken] = useState('');
   const [regMonthlyFee, setRegMonthlyFee] = useState('149.90');
+  const [regStoreType, setRegStoreType] = useState('ambos');
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState(false);
 
@@ -64,6 +66,7 @@ export default function Landpage() {
   const [editDueDate, setEditDueDate] = useState('');
   const [editIsBlocked, setEditIsBlocked] = useState(false);
   const [editMonthlyFee, setEditMonthlyFee] = useState('149.90');
+  const [editStoreType, setEditStoreType] = useState('ambos');
   const [editSuccess, setEditSuccess] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
@@ -381,7 +384,8 @@ export default function Landpage() {
           admin_password: regPassword,
           db_url: regDbUrl || null,
           db_token: regDbToken || null,
-          monthly_fee: regMonthlyFee ? Number(regMonthlyFee) : 149.90
+          monthly_fee: regMonthlyFee ? Number(regMonthlyFee) : 149.90,
+          store_type: regStoreType
         })
       });
       const data = await res.json();
@@ -414,6 +418,7 @@ export default function Landpage() {
     setEditDueDate(clinic.billing_due_date || '');
     setEditIsBlocked(clinic.is_blocked === 1);
     setEditMonthlyFee(clinic.monthly_fee !== undefined && clinic.monthly_fee !== null ? String(clinic.monthly_fee) : '149.90');
+    setEditStoreType(clinic.store_type || 'ambos');
     setEditSuccess(false);
     setConfirmDeleteId(null);
   };
@@ -434,7 +439,8 @@ export default function Landpage() {
           billing_status: editStatus,
           billing_due_date: editDueDate || null,
           is_blocked: editIsBlocked ? 1 : 0,
-          monthly_fee: editMonthlyFee ? Number(editMonthlyFee) : 149.90
+          monthly_fee: editMonthlyFee ? Number(editMonthlyFee) : 149.90,
+          store_type: editStoreType
         })
       });
 
@@ -962,23 +968,38 @@ export default function Landpage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Valor da Mensalidade (R$)</label>
-                <div className="relative flex items-center">
-                  <DollarSign className="absolute left-3 w-4 h-4 text-gray-400" />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={regMonthlyFee}
-                    onChange={e => setRegMonthlyFee(e.target.value)}
-                    placeholder="149.90"
-                    className="w-full text-xs pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold font-mono"
-                  />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Mensalidade (R$)</label>
+                  <div className="relative flex items-center">
+                    <DollarSign className="absolute left-3 w-4 h-4 text-gray-400" />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      value={regMonthlyFee}
+                      onChange={e => setRegMonthlyFee(e.target.value)}
+                      placeholder="149.90"
+                      className="w-full text-xs pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold font-mono"
+                    />
+                  </div>
                 </div>
-                <p className="text-[9px] text-[#a89070] font-medium mt-1">Defina como 0 (zero) para tornar a mensalidade gratuita para esta clínica.</p>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Tipo de Negócio</label>
+                  <select
+                    value={regStoreType}
+                    onChange={e => setRegStoreType(e.target.value)}
+                    className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold appearance-none cursor-pointer"
+                  >
+                    <option value="ambos">Ambos (Salão + Clínica)</option>
+                    <option value="salao">Apenas Salão de Beleza</option>
+                    <option value="clinica">Apenas Clínica de Estética</option>
+                  </select>
+                </div>
               </div>
+              <p className="text-[9px] text-[#a89070] font-medium mt-1">Defina como 0 (zero) para tornar a mensalidade gratuita para esta clínica.</p>
 
               <div className="border-t border-gray-100 pt-4 mt-2 space-y-4">
                 <div className="flex items-center justify-between">
@@ -1264,23 +1285,38 @@ export default function Landpage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Valor da Mensalidade (R$)</label>
-                <div className="relative flex items-center">
-                  <DollarSign className="absolute left-3 w-4 h-4 text-gray-400" />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={editMonthlyFee}
-                    onChange={e => setEditMonthlyFee(e.target.value)}
-                    placeholder="149.90"
-                    className="w-full text-xs pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold font-mono"
-                  />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Mensalidade (R$)</label>
+                  <div className="relative flex items-center">
+                    <DollarSign className="absolute left-3 w-4 h-4 text-gray-400" />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      value={editMonthlyFee}
+                      onChange={e => setEditMonthlyFee(e.target.value)}
+                      placeholder="149.90"
+                      className="w-full text-xs pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold font-mono"
+                    />
+                  </div>
                 </div>
-                <p className="text-[9px] text-[#a89070] font-medium mt-1">Defina como 0 (zero) para tornar a mensalidade gratuita para esta clínica.</p>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Tipo de Negócio</label>
+                  <select
+                    value={editStoreType}
+                    onChange={e => setEditStoreType(e.target.value)}
+                    className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold appearance-none cursor-pointer"
+                  >
+                    <option value="ambos">Ambos (Salão + Clínica)</option>
+                    <option value="salao">Apenas Salão de Beleza</option>
+                    <option value="clinica">Apenas Clínica de Estética</option>
+                  </select>
+                </div>
               </div>
+              <p className="text-[9px] text-[#a89070] font-medium mt-1">Defina como 0 (zero) para tornar a mensalidade gratuita para esta clínica.</p>
 
               {/* Block/Unblock switch trigger block */}
               <div className="p-4 border border-red-100 bg-red-50/10 rounded-2xl flex items-center justify-between">

@@ -9,14 +9,15 @@ import { Link } from 'react-router-dom';
 import AnamnesisForm from '../components/AnamnesisForm';
 import ApplicationPlanForm from '../components/ApplicationPlanForm';
 import BudgetsTab from '../components/BudgetsTab';
-import { getActiveStoreSlug } from '../utils/multiStore';
+import { getActiveStoreSlug, getActiveStoreType } from '../utils/multiStore';
 
 export default function PatientDetails() {
   const { id } = useParams();
   const slug = getActiveStoreSlug();
   const prefix = slug && slug !== 'principal' ? `/loja/${slug}` : '';
+  const storeType = getActiveStoreType();
   const [patient, setPatient] = useState<Patient | null>(null);
-  const [activeTab, setActiveTab] = useState('prontuario');
+  const [activeTab, setActiveTab] = useState(storeType === 'salao' ? 'orcamentos' : 'prontuario');
   
   // Tab States
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -141,13 +142,13 @@ export default function PatientDetails() {
       {/* Tabs */}
       <div className="flex space-x-1 md:space-x-2 border-b border-gray-200 mb-6 md:mb-8 overflow-x-auto scrollbar-hide">
         {[
-          { id: 'prontuario', icon: FileText, label: 'Anamnese' },
-          { id: 'plano', icon: FileText, label: 'Plano de Aplicação' },
-          { id: 'orcamentos', icon: CreditCard, label: 'Orçamentos' },
-          { id: 'fotos', icon: ImageIcon, label: 'Galeria (Antes/Depois)' },
-          { id: 'assinatura', icon: PenTool, label: 'Termos e Assinatura' },
-          { id: 'pacotes', icon: CreditCard, label: 'Pacotes e Sessões' },
-        ].map(tab => (
+          { id: 'prontuario', icon: FileText, label: 'Anamnese', show: storeType !== 'salao' },
+          { id: 'plano', icon: FileText, label: 'Plano de Aplicação', show: storeType !== 'salao' },
+          { id: 'orcamentos', icon: CreditCard, label: 'Orçamentos', show: true },
+          { id: 'fotos', icon: ImageIcon, label: 'Galeria (Antes/Depois)', show: storeType !== 'salao' },
+          { id: 'assinatura', icon: PenTool, label: 'Termos e Assinatura', show: storeType !== 'salao' },
+          { id: 'pacotes', icon: CreditCard, label: 'Pacotes e Sessões', show: true },
+        ].filter(tab => tab.show).map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}

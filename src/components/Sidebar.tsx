@@ -1,14 +1,15 @@
 import { NavLink } from 'react-router-dom';
 import { LayoutDashboard, Users, CircleDollarSign, LogOut, X, Package, ShoppingCart, Globe, CreditCard } from 'lucide-react';
-import { getActiveStoreSlug } from '../utils/multiStore';
+import { getActiveStoreSlug, getActiveStoreType } from '../utils/multiStore';
 
 export default function Sidebar({ closeSidebar }: { closeSidebar?: () => void }) {
   const slug = getActiveStoreSlug();
   const prefix = slug ? `/loja/${slug}` : '';
+  const storeType = getActiveStoreType();
 
   const navItems = [
     { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Agenda & Dashboard" },
-    { to: `${prefix}/patients`, icon: Users, label: "Clientes & Pacientes" },
+    { to: `${prefix}/patients`, icon: Users, label: storeType === 'salao' ? "Clientes" : "Clientes & Pacientes" },
     { to: `${prefix}/catalog`, icon: Package, label: "Serviços e Produtos" },
     { to: `${prefix}/pdv`, icon: ShoppingCart, label: "Frente de Caixa (PDV)" },
     { to: `${prefix}/financial`, icon: CircleDollarSign, label: "Financeiro & Caixa" },
@@ -18,10 +19,17 @@ export default function Sidebar({ closeSidebar }: { closeSidebar?: () => void })
   const handleLogout = () => {
     localStorage.removeItem('gestto_admin_session');
     localStorage.removeItem('active_store_slug');
+    localStorage.removeItem('active_store_type');
     window.location.href = '/';
   };
 
   const portalUrl = slug ? `/loja/${slug}/portal` : '/portal';
+  
+  const getSubTitle = () => {
+    if (storeType === 'salao') return 'Salão de Beleza';
+    if (storeType === 'clinica') return 'Clínica de Estética';
+    return 'Estética & Salão';
+  };
 
   return (
     <div className="w-64 bg-white border-r border-gray-200 flex flex-col h-full">
@@ -32,7 +40,7 @@ export default function Sidebar({ closeSidebar }: { closeSidebar?: () => void })
           </div>
           <div>
             <h1 className="text-xl font-bold text-gray-900 tracking-tight lowercase">gestto</h1>
-            <p className="text-[10px] uppercase font-bold text-[#a89070] tracking-wider">{slug || 'Estética & Salão'}</p>
+            <p className="text-[10px] uppercase font-bold text-[#a89070] tracking-wider">{getSubTitle()}</p>
           </div>
         </div>
         {closeSidebar && (

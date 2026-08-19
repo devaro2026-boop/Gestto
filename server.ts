@@ -122,7 +122,8 @@ async function initDb() {
         billing_due_date TEXT,
         billing_last_paid TEXT,
         is_blocked INTEGER DEFAULT 0,
-        monthly_fee REAL DEFAULT 149.90
+        monthly_fee REAL DEFAULT 149.90,
+        store_type TEXT DEFAULT 'ambos'
     );
   `);
 
@@ -145,6 +146,7 @@ async function initDb() {
   try { await rawDb.execute("ALTER TABLE clinics ADD COLUMN billing_last_paid TEXT"); } catch(e){}
   try { await rawDb.execute("ALTER TABLE clinics ADD COLUMN is_blocked INTEGER DEFAULT 0"); } catch(e){}
   try { await rawDb.execute("ALTER TABLE clinics ADD COLUMN monthly_fee REAL DEFAULT 149.90"); } catch(e){}
+  try { await rawDb.execute("ALTER TABLE clinics ADD COLUMN store_type TEXT DEFAULT 'ambos'"); } catch(e){}
 
   // Run data transition for legacy data (ensure backward compatibility)
   await transitionExistingData().catch(e => console.error("Legacy transition error:", e));
@@ -731,7 +733,7 @@ async function startServer() {
 
   // Create/Register a new store
   app.post("/api/stores/register", async (req, res) => {
-    const { name, slug, admin_email, admin_password, db_url, db_token, monthly_fee } = req.body;
+    const { name, slug, admin_email, admin_password, db_url, db_token, monthly_fee, store_type } = req.body;
 
     if (!name || !slug || !admin_email || !admin_password) {
       return res.status(400).json({ error: "Preencha todos os campos obrigatórios." });
@@ -790,8 +792,8 @@ async function startServer() {
       // Insert new clinic row
       await rawDb.execute({
         sql: `INSERT INTO clinics (
-                name, slug, admin_email, admin_password, created_at, db_url, db_token, billing_status, billing_due_date, is_blocked, monthly_fee
-              ) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, 'pago', ?, 0, ?)`,
+                name, slug, admin_email, admin_password, created_at, db_url, db_token, billing_status, billing_due_date, is_blocked, monthly_fee, store_type
+              ) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, 'pago', ?, 0, ?, ?)`,
         args: [
           name, 
           cleanSlug, 
@@ -800,7 +802,8 @@ async function startServer() {
           db_url ? db_url.trim() : null, 
           db_token ? db_token.trim() : null,
           trialDueDate,
-          feeVal
+          feeVal,
+          store_type || 'ambos'
         ]
       });
 
@@ -900,7 +903,7 @@ async function startServer() {
   // Update clinic details (billing, db credentials, status, blocked)
   app.put("/api/hub/clinics/:id", async (req, res) => {
     const { id } = req.params;
-    const { name, db_url, db_token, billing_status, billing_due_date, is_blocked, monthly_fee } = req.body;
+    const { name, db_url, db_token, billing_status, billing_due_date, is_blocked, monthly_fee, store_type } = req.body;
 
     try {
       const clinicRes = await rawDb.execute({
@@ -924,7 +927,8 @@ async function startServer() {
                 billing_status = ?, 
                 billing_due_date = ?, 
                 is_blocked = ?,
-                monthly_fee = ?
+                monthly_fee = ?,
+                store_type = ?
               WHERE id = ?`,
         args: [
           name, 
@@ -934,6 +938,7 @@ async function startServer() {
           billing_due_date || null, 
           is_blocked ? 1 : 0, 
           feeVal,
+          store_type || 'ambos',
           id
         ]
       });
@@ -1095,7 +1100,7 @@ async function startServer() {
 
     try {
       const result = await rawDb.execute({
-        sql: "SELECT billing_status, billing_due_date, billing_last_paid, is_blocked, monthly_fee FROM clinics WHERE slug = ?",
+        sql: "SELECT billing_status, billing_due_date, billing_last_paid, is_blocked, monthly_fee, store_type FROM clinics WHERE slug = ?",
         args: [slug]
       });
 
@@ -1126,6 +1131,7 @@ async function startServer() {
         billing_last_paid: info.billing_last_paid || '',
         is_blocked: info.is_blocked === 1,
         monthly_fee: feeVal,
+        store_type: info.store_type || 'ambos',
         mercado_pago_active: mpHubActive,
         mercado_pago_public_key: mpHubPublicKey
       });

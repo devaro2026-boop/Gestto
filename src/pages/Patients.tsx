@@ -3,10 +3,11 @@ import { Patient } from '../types';
 import { Link } from 'react-router-dom';
 import { Plus, Search, User, Phone, Edit3, Trash2 } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
-import { getActiveStoreSlug } from '../utils/multiStore';
+import { getActiveStoreSlug, getActiveStoreType } from '../utils/multiStore';
 
 export default function Patients() {
   const slug = getActiveStoreSlug();
+  const storeType = getActiveStoreType();
   const prefix = slug && slug !== 'principal' ? `/loja/${slug}` : '';
   const [patients, setPatients] = useState<Patient[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -97,8 +98,8 @@ export default function Patients() {
       <header className="mb-6 md:mb-8 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
         <div className="flex justify-between items-center w-full sm:w-auto">
           <div>
-            <h2 className="text-2xl md:text-3xl font-bold text-gray-900">Clientes & Pacientes</h2>
-            <p className="text-sm md:text-base text-gray-500 mt-1 md:mt-2">Gestão de cadastros, prontuários e histórico</p>
+            <h2 className="text-2xl md:text-3xl font-bold text-gray-900">{storeType === 'salao' ? 'Clientes' : 'Clientes & Pacientes'}</h2>
+            <p className="text-sm md:text-base text-gray-500 mt-1 md:mt-2">{storeType === 'salao' ? 'Gestão de cadastros e histórico' : 'Gestão de cadastros, prontuários e histórico'}</p>
           </div>
           <div className="sm:hidden">
             <NotificationBell />
