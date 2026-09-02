@@ -10,6 +10,7 @@ import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface ClientNotification {
   id: number;
@@ -38,6 +39,7 @@ interface Review {
 
 export default function ClientPortal() {
   const { slug } = useParams();
+  const { isInstallable, promptInstall } = usePWAInstall();
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const [authForm, setAuthForm] = useState({ phone: '', cpf: '' });
@@ -764,6 +766,17 @@ export default function ClientPortal() {
           </div>
 
           <div className="flex items-center space-x-3">
+            {isInstallable && (
+              <button
+                onClick={promptInstall}
+                className="flex items-center space-x-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-md px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border border-white/20 cursor-pointer"
+                title="Instalar App no dispositivo"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Instalar App</span>
+              </button>
+            )}
+            
             {/* Notifications Bell */}
             <div className="relative">
               <button 

@@ -1,11 +1,13 @@
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, CircleDollarSign, LogOut, X, Package, ShoppingCart, Globe, CreditCard } from 'lucide-react';
+import { LayoutDashboard, Users, CircleDollarSign, LogOut, X, Package, ShoppingCart, Globe, CreditCard, Download } from 'lucide-react';
 import { getActiveStoreSlug, getActiveStoreType } from '../utils/multiStore';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export default function Sidebar({ closeSidebar }: { closeSidebar?: () => void }) {
   const slug = getActiveStoreSlug();
   const prefix = slug ? `/loja/${slug}` : '';
   const storeType = getActiveStoreType();
+  const { isInstallable, promptInstall } = usePWAInstall();
 
   const navItems = [
     { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Agenda & Dashboard" },
@@ -84,7 +86,16 @@ export default function Sidebar({ closeSidebar }: { closeSidebar?: () => void })
         </a>
       </div>
 
-      <div className="p-4 border-t border-gray-100">
+      <div className="p-4 border-t border-gray-100 space-y-2">
+        {isInstallable && (
+          <button 
+            onClick={promptInstall}
+            className="flex items-center space-x-3 px-4 py-3 text-blue-700 hover:text-blue-800 w-full rounded-xl hover:bg-blue-50 transition-colors bg-blue-50/50"
+          >
+            <Download className="w-5 h-5" />
+            <span className="font-bold">Instalar Aplicativo</span>
+          </button>
+        )}
         <button 
           onClick={handleLogout}
           className="flex items-center space-x-3 px-4 py-3 text-gray-600 hover:text-red-600 w-full rounded-xl hover:bg-gray-50 transition-colors"

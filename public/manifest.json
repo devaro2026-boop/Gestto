@@ -1,7 +1,7 @@
 {
-  "name": "Clinica-Pro",
-  "short_name": "ClinicaPro",
-  "description": "Gestão de Clínicas de Estética",
+  "name": "Gestto",
+  "short_name": "gestto",
+  "description": "Gestão de Clínicas de Estética e Salões de Beleza",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
