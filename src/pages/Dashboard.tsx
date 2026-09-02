@@ -4,9 +4,30 @@ import { format, parseISO } from 'date-fns';
 import { Calendar as CalendarIcon, Clock, User, Phone, CheckCircle, XCircle, Settings, Save, Check, Trash2, History, Copy, Download, Printer, ExternalLink, Globe, QrCode, DollarSign } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
 import { getActiveStoreSlug } from '../utils/multiStore';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export default function Dashboard() {
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const { isInstallable, promptInstall } = usePWAInstall();
+  const [appointmentFilter, setAppointmentFilter] = useState<'today' | 'future' | 'all'>('today');
+  const [rawAppointments, setRawAppointments] = useState<Appointment[]>([]);
+
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  const todayStr = `${year}-${month}-${day}`;
+
+  const appointments = rawAppointments.filter((apt: Appointment) => {
+    if (appointmentFilter === 'today') {
+      return apt.date === todayStr;
+    } else if (appointmentFilter === 'future') {
+      return apt.date > todayStr;
+    }
+    return true; // all
+  }).sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    return a.time.localeCompare(b.time);
+  });
   
   // Settings State
   const [startHour, setStartHour] = useState('08:00');
@@ -181,16 +202,7 @@ export default function Dashboard() {
     try {
       const res = await fetch('/api/appointments');
       const data = await res.json();
-      
-      // Filter for today's appointments on Dashboard
-      const today = new Date();
-      const year = today.getFullYear();
-      const month = String(today.getMonth() + 1).padStart(2, '0');
-      const day = String(today.getDate()).padStart(2, '0');
-      const todayStr = `${year}-${month}-${day}`;
-      
-      const todaysAppointments = data.filter((apt: Appointment) => apt.date === todayStr);
-      setAppointments(todaysAppointments);
+      setRawAppointments(Array.isArray(data) ? data : []);
     } catch (e) {
       console.error(e);
     }
@@ -469,39 +481,114 @@ export default function Dashboard() {
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-8">
-      <header className="flex justify-between items-center md:items-end">
-        <div>
-          <h2 className="text-2xl md:text-3xl font-bold text-gray-900">Agenda de Hoje</h2>
-          <p className="text-sm md:text-base text-gray-500 mt-1 md:mt-2">{format(new Date(), 'dd/MM/yyyy')}</p>
+      {/* PWA Installation advisory banner */}
+      <div className="bg-blue-50/75 border border-blue-100 p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-center space-x-3.5 text-left">
+          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-sm shadow-xs shrink-0 uppercase">
+            G
+          </div>
+          <div>
+            <h4 className="text-sm font-black text-blue-950 uppercase tracking-wider">Instalar App Gestto</h4>
+            <p className="text-xs text-blue-800 font-semibold mt-0.5">
+              {isInstallable 
+                ? 'Adicione a ferramenta administrativa Gestto à tela inicial do seu dispositivo.'
+                : 'Para instalar o Gestto administrativo no seu dispositivo, abra este painel fora do iFrame em uma nova guia.'
+              }
+            </p>
+          </div>
         </div>
-        <div className="flex items-center space-x-2 md:space-x-4">
+        {isInstallable ? (
+          <button 
+            onClick={promptInstall}
+            className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase tracking-wider px-5 py-2.5 rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" />
+            <span>Instalar Gestto</span>
+          </button>
+        ) : (
+          <a 
+            href={window.location.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-white border border-blue-200 hover:bg-blue-50/50 text-blue-700 text-xs font-black uppercase tracking-wider px-5 py-2.5 rounded-xl transition-all shadow-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <ExternalLink className="w-4 h-4" />
+            <span>Nova Guia</span>
+          </a>
+        )}
+      </div>
+
+      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-2xl md:text-3xl font-bold text-gray-900">
+            {appointmentFilter === 'today' ? 'Agenda de Hoje' : appointmentFilter === 'future' ? 'Agendamentos Futuros' : 'Todos os Agendamentos'}
+          </h2>
+          <p className="text-sm md:text-base text-gray-500 mt-1">{format(new Date(), 'dd/MM/yyyy')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 shadow-sm">
+            <button 
+              onClick={() => setAppointmentFilter('today')} 
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${appointmentFilter === 'today' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              Hoje
+            </button>
+            <button 
+              onClick={() => setAppointmentFilter('future')} 
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${appointmentFilter === 'future' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              Futuros
+            </button>
+            <button 
+              onClick={() => setAppointmentFilter('all')} 
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${appointmentFilter === 'all' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              Todos
+            </button>
+          </div>
           <NotificationBell />
         </div>
       </header>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         {appointments.length === 0 ? (
-          <div className="p-8 md:p-12 text-center text-gray-500">Nenhum agendamento encontrado para hoje.</div>
+          <div className="p-8 md:p-12 text-center text-gray-500">
+            {appointmentFilter === 'today' ? 'Nenhum agendamento encontrado para hoje.' : appointmentFilter === 'future' ? 'Nenhum agendamento futuro encontrado.' : 'Nenhum agendamento cadastrado.'}
+          </div>
         ) : (
           <ul className="divide-y divide-gray-50">
             {appointments.map((apt) => (
               <li key={apt.id} className="p-4 md:p-6 hover:bg-gray-50/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center space-x-4 md:space-x-6">
-                  <div className="shrink-0 flex flex-col items-center justify-center bg-blue-50 text-blue-700 rounded-xl w-14 h-14 md:w-16 md:h-16 font-semibold">
-                    <span className="text-lg md:text-xl">{apt.time.split(':')[0]}</span>
-                    <span className="text-[10px] md:text-xs opacity-80">{apt.time.split(':')[1]}</span>
+                  <div className="shrink-0 flex flex-col items-center justify-center bg-blue-50 text-blue-700 rounded-xl w-14 h-14 md:w-16 md:h-16 font-semibold border border-blue-100 shadow-sm">
+                    <span className="text-lg md:text-xl leading-none font-bold">{apt.time.split(':')[0]}</span>
+                    <span className="text-[10px] md:text-xs opacity-80 leading-none mt-1">{apt.time.split(':')[1]}</span>
                   </div>
-                  <div>
-                    <h4 className="text-base md:text-lg font-semibold text-gray-900">{apt.patient_name}</h4>
+                  <div className="text-left">
+                    <h4 className="text-base md:text-lg font-bold text-gray-900 flex items-center gap-2">
+                      {apt.patient_name}
+                    </h4>
                     <p className="text-xs md:text-sm text-gray-500 mt-0.5 md:mt-1">{apt.description}</p>
-                    <div className="flex items-center space-x-4 mt-2 text-xs md:text-sm">
-                      <span className={`inline-flex items-center px-2 py-0.5 md:px-2.5 md:py-0.5 rounded-full font-medium ${
-                        apt.status === 'Confirmado' ? 'bg-green-100 text-green-800' :
-                        apt.status === 'Cancelado' ? 'bg-red-100 text-red-800' :
-                        'bg-yellow-100 text-yellow-800'
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      {appointmentFilter !== 'today' && (
+                        <span className="inline-flex items-center text-[10px] md:text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md font-bold">
+                          {apt.date.split('-').reverse().join('/')}
+                        </span>
+                      )}
+                      <span className={`inline-flex items-center px-2 py-0.5 md:px-2.5 md:py-0.5 rounded-full text-[10px] md:text-xs font-extrabold ${
+                        apt.status === 'Confirmado' ? 'bg-green-100 text-green-800 border border-green-200' :
+                        apt.status === 'Cancelado' || apt.status === 'Cancelled' ? 'bg-red-100 text-red-800 border border-red-200' :
+                        apt.status === 'Chegou' ? 'bg-purple-100 text-purple-800 border border-purple-200 animate-pulse' :
+                        apt.status === 'Finalizado' ? 'bg-teal-100 text-teal-800 border border-teal-200' :
+                        'bg-yellow-100 text-yellow-800 border border-yellow-200'
                       }`}>
-                        {apt.status}
+                        {apt.status === 'Scheduled' ? 'Agendado' : apt.status}
                       </span>
+                      {apt.professional_name && (
+                        <span className="inline-flex items-center gap-1 text-[10px] md:text-xs bg-slate-50 text-slate-700 border border-slate-200 px-2.5 py-0.5 rounded-full font-bold">
+                          Profissional: {apt.professional_name}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -511,18 +598,27 @@ export default function Dashboard() {
                       href={getWhatsAppLink(apt.patient_phone || '', apt.patient_name, apt.time)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="p-2 text-green-600 bg-green-50 rounded-full hover:bg-green-100 transition-colors"
+                      className="p-2 text-green-600 bg-green-50 rounded-full hover:bg-green-100 transition-colors border border-green-100"
                       title="Enviar WhatsApp"
                     >
                       <Phone className="w-4 h-4 md:w-5 md:h-5" />
                     </a>
-                    {apt.status !== 'Confirmado' && (
-                      <button onClick={() => updateStatus(apt.id, 'Confirmado')} className="p-2 text-blue-600 bg-blue-50 rounded-full hover:bg-blue-100 transition-colors" title="Confirmar">
+                    {apt.status !== 'Chegou' && apt.status !== 'Finalizado' && apt.status !== 'Cancelado' && apt.status !== 'Cancelled' && (
+                      <button 
+                        onClick={() => updateStatus(apt.id, 'Chegou')} 
+                        className="p-2 text-purple-700 bg-purple-50 hover:bg-purple-100 rounded-full transition-colors border border-purple-100" 
+                        title="Confirmar Chegada do Cliente"
+                      >
+                        <User className="w-4 h-4 md:w-5 md:h-5" />
+                      </button>
+                    )}
+                    {apt.status !== 'Confirmado' && apt.status !== 'Finalizado' && apt.status !== 'Chegou' && (
+                      <button onClick={() => updateStatus(apt.id, 'Confirmado')} className="p-2 text-blue-600 bg-blue-50 rounded-full hover:bg-blue-100 transition-colors border border-blue-100" title="Confirmar">
                         <CheckCircle className="w-4 h-4 md:w-5 md:h-5" />
                       </button>
                     )}
-                    {apt.status !== 'Cancelado' && (
-                      <button onClick={() => updateStatus(apt.id, 'Cancelado')} className="p-2 text-red-600 bg-red-50 rounded-full hover:bg-red-100 transition-colors" title="Cancelar">
+                    {apt.status !== 'Cancelado' && apt.status !== 'Cancelled' && apt.status !== 'Finalizado' && (
+                      <button onClick={() => updateStatus(apt.id, 'Cancelado')} className="p-2 text-red-600 bg-red-50 rounded-full hover:bg-red-100 transition-colors border border-red-200" title="Cancelar">
                         <XCircle className="w-4 h-4 md:w-5 md:h-5" />
                       </button>
                     )}

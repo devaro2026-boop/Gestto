@@ -34,11 +34,25 @@ export default function Catalog() {
   const [profRole, setProfRole] = useState('');
   const [profAvatar, setProfAvatar] = useState('');
   const [profCommission, setProfCommission] = useState('0');
+  const [profCapacity, setProfCapacity] = useState('1');
   const [profEditingId, setProfEditingId] = useState<number | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
   // Reviews state
   const [reviews, setReviews] = useState<Review[]>([]);
+
+  const toggleProfessionalForService = (profId: number) => {
+    const currentIds: number[] = formData.professional_ids ? 
+      (typeof formData.professional_ids === 'string' ? JSON.parse(formData.professional_ids) : formData.professional_ids) 
+      : [];
+    let newIds: number[];
+    if (currentIds.includes(profId)) {
+      newIds = currentIds.filter(id => id !== profId);
+    } else {
+      newIds = [...currentIds, profId];
+    }
+    setFormData({ ...formData, professional_ids: JSON.stringify(newIds) });
+  };
 
   useEffect(() => {
     fetchItems();
@@ -93,7 +107,7 @@ export default function Catalog() {
       });
     }
     
-    setFormData({ type: 'service', name: '', description: '', unit_price: 0, unit_type: 'sessão', stock: undefined });
+    setFormData({ type: 'service', name: '', description: '', unit_price: 0, unit_type: 'sessão', stock: undefined, professional_ids: '[]' });
     setEditingId(null);
     setShowForm(false);
     fetchItems();
@@ -120,7 +134,8 @@ export default function Catalog() {
       role: profRole,
       avatar_url: profAvatar || null,
       rating: 5.0,
-      commission_percentage: Number(profCommission) || 0
+      commission_percentage: Number(profCommission) || 0,
+      max_concurrent_clients: Number(profCapacity) || 1
     };
 
     if (profEditingId) {
@@ -141,6 +156,7 @@ export default function Catalog() {
     setProfRole('');
     setProfAvatar('');
     setProfCommission('0');
+    setProfCapacity('1');
     setProfEditingId(null);
     setShowProfForm(false);
     fetchProfessionals();
@@ -151,6 +167,7 @@ export default function Catalog() {
     setProfRole(prof.role);
     setProfAvatar(prof.avatar_url || '');
     setProfCommission(String(prof.commission_percentage || 0));
+    setProfCapacity(String(prof.max_concurrent_clients || 1));
     setProfEditingId(prof.id);
     setShowProfForm(true);
   };
@@ -253,7 +270,7 @@ export default function Catalog() {
                 setShowForm(!showForm);
                 if (showForm) {
                   setEditingId(null);
-                  setFormData({ type: 'service', name: '', description: '', unit_price: 0, unit_type: 'sessão', stock: undefined });
+                  setFormData({ type: 'service', name: '', description: '', unit_price: 0, unit_type: 'sessão', stock: undefined, professional_ids: '[]' });
                 }
               }}
               className="flex-1 sm:flex-none flex items-center justify-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white px-4 md:px-5 py-2 md:py-2.5 rounded-xl transition-colors font-medium text-sm md:text-base shadow-sm"
@@ -382,7 +399,7 @@ export default function Catalog() {
                     <option value="pacote">Pacote</option>
                   </select>
                 </div>
-                {formData.type === 'product' && (
+                 {formData.type === 'product' && (
                   <div className="md:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Quantidade em Estoque</label>
                     <input 
@@ -394,6 +411,49 @@ export default function Catalog() {
                       value={formData.stock !== undefined && formData.stock !== null ? formData.stock : 0} 
                       onChange={e => setFormData({...formData, stock: parseInt(e.target.value) || 0})} 
                     />
+                  </div>
+                )}
+                {formData.type === 'service' && (
+                  <div className="md:col-span-2 border-t border-gray-100 pt-4 mt-2">
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">Profissionais equivalentes que realizam este serviço</label>
+                    {professionals.length === 0 ? (
+                      <p className="text-sm text-gray-400 italic">Nenhum profissional cadastrado.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                        {professionals.map(p => {
+                          const currentIds: number[] = formData.professional_ids ? 
+                            (typeof formData.professional_ids === 'string' ? JSON.parse(formData.professional_ids) : formData.professional_ids) 
+                            : [];
+                          const isChecked = currentIds.includes(p.id);
+                          return (
+                            <label key={p.id} className="flex items-center space-x-3 p-2 border border-gray-100 rounded-xl hover:bg-gray-50 cursor-pointer transition-all">
+                              <input 
+                                type="checkbox" 
+                                checked={isChecked} 
+                                onChange={() => toggleProfessionalForService(p.id)}
+                                className="rounded text-blue-600 focus:ring-blue-500 h-4 w-4"
+                              />
+                              <div className="flex items-center space-x-2">
+                                {p.avatar_url ? (
+                                  <img src={p.avatar_url} referrerPolicy="no-referrer" className="w-6 h-6 rounded-full object-cover" />
+                                ) : (
+                                  <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center text-[10px] font-bold text-gray-600">
+                                    {p.name.charAt(0)}
+                                  </div>
+                                )}
+                                <div className="text-left">
+                                  <span className="font-medium text-xs text-gray-800 block leading-tight">{p.name}</span>
+                                  <span className="text-[10px] text-gray-400 block leading-none">{p.role}</span>
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-gray-400 mt-2">
+                      * Se nenhum profissional for selecionado, todos os profissionais serão considerados aptos a realizar o serviço.
+                    </p>
                   </div>
                 )}
                 <div className="md:col-span-2 flex justify-end mt-2">
@@ -425,6 +485,24 @@ export default function Catalog() {
                           Estoque: {item.stock !== undefined && item.stock !== null ? `${item.stock} ${item.unit_type}` : 'Sem estoque'}
                         </span>
                       )}
+                      {item.type === 'service' && (() => {
+                        const profIds: number[] = item.professional_ids ? 
+                          (typeof item.professional_ids === 'string' ? JSON.parse(item.professional_ids) : item.professional_ids) 
+                          : [];
+                        if (profIds.length === 0) {
+                          return <p className="text-[11px] text-gray-400 mt-1 italic">Qualquer profissional realiza</p>;
+                        }
+                        const names = professionals
+                          .filter(p => profIds.includes(p.id))
+                          .map(p => p.name.split(' ')[0]);
+                        if (names.length === 0) return null;
+                        return (
+                          <div className="flex items-center space-x-1 mt-1 text-[11px] text-emerald-600 font-medium">
+                            <span>Realizado por:</span>
+                            <span className="bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-100">{names.join(', ')}</span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                   <div className="flex items-center justify-between sm:justify-end gap-6 sm:w-1/3">
@@ -459,7 +537,7 @@ export default function Catalog() {
           {showProfForm && (
             <div className="bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-emerald-100 bg-emerald-50/5 mb-6 md:mb-8">
               <h3 className="text-lg font-semibold text-gray-800 mb-4">{profEditingId ? 'Editar Profissional' : 'Cadastrar Profissional'}</h3>
-              <form onSubmit={handleProfSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
+              <form onSubmit={handleProfSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4 md:gap-6">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Nome Completo</label>
                   <input 
@@ -496,9 +574,22 @@ export default function Catalog() {
                     onChange={e => setProfCommission(e.target.value)} 
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1" title="Quantos clientes este profissional pode atender simultaneamente">Capacidade (Clientes Simultâneos)</label>
+                  <input 
+                    type="number" 
+                    min="1"
+                    max="20"
+                    required
+                    placeholder="Ex: 1" 
+                    className="w-full p-2.5 border border-gray-300 rounded-xl focus:border-emerald-500 outline-none text-sm font-medium" 
+                    value={profCapacity} 
+                    onChange={e => setProfCapacity(e.target.value)} 
+                  />
+                </div>
                 
                 {/* Advanced File Upload for Professional Image */}
-                <div className="md:col-span-3">
+                <div className="md:col-span-4">
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Foto de Perfil do Profissional</label>
                   
                   <div className="flex flex-col sm:flex-row items-center gap-5 p-4 border-2 border-dashed border-gray-200 rounded-2xl bg-gray-50/50 hover:bg-gray-50 transition-colors">
@@ -588,12 +679,19 @@ export default function Catalog() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-6 sm:w-2/3">
+                     <div className="flex flex-wrap items-center justify-between sm:justify-end gap-6 sm:w-2/3">
                       <div className="text-left sm:text-right">
                         <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold px-2.5 py-1 rounded-full">
                           {prof.commission_percentage || 0}%
                         </span>
                         <p className="text-[10px] text-gray-400 font-medium mt-1">Comissão</p>
+                      </div>
+
+                      <div className="text-left sm:text-right">
+                        <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-800 border border-purple-200 text-xs font-extrabold px-2.5 py-1 rounded-full">
+                          {prof.max_concurrent_clients || 1}
+                        </span>
+                        <p className="text-[10px] text-gray-400 font-medium mt-1">Capacidade</p>
                       </div>
 
                       <div className="text-left sm:text-right min-w-[120px]">

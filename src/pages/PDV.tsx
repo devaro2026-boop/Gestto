@@ -26,6 +26,10 @@ export default function PDV() {
   const [lastSaleAmount, setLastSaleAmount] = useState(0);
   const [lastSaleDesc, setLastSaleDesc] = useState('');
 
+  // Active appointments link state
+  const [activeAppointments, setActiveAppointments] = useState<any[]>([]);
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState<number | null>(null);
+
   // Store Mercado Pago configuration states for online POS payments
   const [mpActive, setMpActive] = useState(false);
   const [mpPublicKey, setMpPublicKey] = useState('');
@@ -34,14 +38,32 @@ export default function PDV() {
 
   const fetchData = async () => {
     try {
-      const [cRes, pRes, profRes] = await Promise.all([
+      const [cRes, pRes, profRes, aptRes] = await Promise.all([
         fetch('/api/catalog'),
         fetch('/api/patients'),
-        fetch('/api/professionals')
+        fetch('/api/professionals'),
+        fetch('/api/appointments')
       ]);
-      setCatalog(await cRes.json());
-      setPatients(await pRes.json());
-      setProfessionals(await profRes.json());
+      const cData = await cRes.json();
+      const pData = await pRes.json();
+      const profData = await profRes.json();
+      const aptData = await aptRes.json();
+
+      setCatalog(cData);
+      setPatients(pData);
+      setProfessionals(profData);
+
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      const relevantApts = (Array.isArray(aptData) ? aptData : []).filter((apt: any) => 
+        apt.date === todayStr && 
+        (apt.status === 'Chegou' || apt.status === 'Confirmado' || apt.status === 'Scheduled')
+      ).sort((a: any, b: any) => {
+        // Chegou status first
+        if (a.status === 'Chegou' && b.status !== 'Chegou') return -1;
+        if (a.status !== 'Chegou' && b.status === 'Chegou') return 1;
+        return a.time.localeCompare(b.time);
+      });
+      setActiveAppointments(relevantApts);
 
       // Fetch store Mercado Pago configuration
       try {
@@ -56,6 +78,54 @@ export default function PDV() {
       }
     } catch (e) {
       console.error('Error fetching catalog/patients for POS:', e);
+    }
+  };
+
+  const selectAppointmentForBilling = (apt: any) => {
+    setSelectedAppointmentId(apt.id);
+
+    // 1. Map patient
+    if (apt.patient_name) {
+      const match = patients.find(p => p.name.toLowerCase() === apt.patient_name.toLowerCase());
+      if (match) {
+        setSelectedPatient(match);
+      } else {
+        setSelectedPatient({
+          id: apt.patient_id || -999,
+          clinic_id: 1,
+          name: apt.patient_name,
+          phone: apt.patient_phone || '',
+          email: '',
+          cpf: '',
+          birth_date: '',
+          created_at: ''
+        });
+      }
+    }
+
+    // 2. Set Professional
+    if (apt.professional_id) {
+      setSelectedProfessionalId(String(apt.professional_id));
+    } else if (apt.professional_name) {
+      const matchProf = professionals.find(p => p.name.toLowerCase() === apt.professional_name.toLowerCase());
+      if (matchProf) {
+        setSelectedProfessionalId(String(matchProf.id));
+      }
+    }
+
+    // 3. Auto-load matching catalog item
+    if (apt.description) {
+      const matchItem = catalog.find(item => 
+        item.name.toLowerCase() === apt.description.toLowerCase() ||
+        apt.description.toLowerCase().includes(item.name.toLowerCase()) ||
+        item.name.toLowerCase().includes(apt.description.toLowerCase())
+      );
+      if (matchItem) {
+        const alreadyInCart = cart.find(ci => ci.item.id === matchItem.id);
+        if (!alreadyInCart) {
+          setCart([{ item: matchItem, quantity: 1, customPrice: matchItem.unit_price }]);
+        }
+      }
     }
   };
 
@@ -154,6 +224,18 @@ export default function PDV() {
       });
 
       if (res.ok) {
+        if (selectedAppointmentId) {
+          try {
+            await fetch(`/api/appointments/${selectedAppointmentId}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'Finalizado' })
+            });
+          } catch (err) {
+            console.error('Error finalizing appointment from checkout:', err);
+          }
+        }
+
         setLastSaleAmount(total);
         setLastSaleDesc(description);
         setShowSuccess(true);
@@ -162,9 +244,11 @@ export default function PDV() {
         setCart([]);
         setSelectedPatient(null);
         setSelectedProfessionalId('');
+        setSelectedAppointmentId(null);
         setDiscountValue(0);
         setClientSearchTerm('');
         setSearchTerm('');
+        fetchData(); // reload appointments list
       } else {
         alert('Erro ao processar a venda.');
       }
@@ -224,6 +308,55 @@ export default function PDV() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start flex-1 min-h-[500px]">
         {/* Left column: Catalog search & items (8 cols) */}
         <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
+          {activeAppointments.length > 0 && (
+            <div className="bg-purple-50/60 border border-purple-100 p-4 rounded-2xl">
+              <h3 className="text-xs font-black uppercase tracking-wider text-purple-950 mb-2.5 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
+                Clientes no Local & Agendamentos de Hoje (Lançar no Caixa)
+              </h3>
+              <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-thin">
+                {activeAppointments.map(apt => {
+                  const isSelected = selectedAppointmentId === apt.id;
+                  return (
+                    <div 
+                      key={apt.id}
+                      onClick={() => selectAppointmentForBilling(apt)}
+                      className={`shrink-0 p-3 rounded-xl border cursor-pointer transition-all select-none ${
+                        isSelected 
+                          ? 'bg-purple-700 border-purple-800 text-white shadow-md scale-[1.02]' 
+                          : apt.status === 'Chegou'
+                            ? 'bg-white border-purple-200 text-purple-950 hover:bg-purple-50/50 shadow-sm hover:border-purple-300'
+                            : 'bg-white border-gray-100 text-gray-800 hover:bg-gray-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-black uppercase tracking-wider ${
+                          isSelected 
+                            ? 'bg-purple-800 text-white' 
+                            : apt.status === 'Chegou'
+                              ? 'bg-purple-100 text-purple-800 animate-pulse'
+                              : 'bg-gray-100 text-gray-600'
+                        }`}>
+                          {apt.status === 'Chegou' ? 'No Local' : apt.time}
+                        </span>
+                        <span className="text-xs font-extrabold truncate max-w-[110px]">{apt.patient_name}</span>
+                      </div>
+                      <div className={`text-[10px] mt-1 truncate max-w-[170px] font-medium ${isSelected ? 'text-purple-100' : 'text-gray-500'}`}>
+                        {apt.description}
+                      </div>
+                      {apt.professional_name && (
+                        <div className={`text-[9px] mt-1 font-extrabold flex items-center gap-1 ${isSelected ? 'text-purple-200' : 'text-purple-700'}`}>
+                          <span>Profissional:</span>
+                          <span className="underline">{apt.professional_name.split(' ')[0]}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center space-x-3">
             <Search className="w-5 h-5 text-gray-400 shrink-0" />
             <input

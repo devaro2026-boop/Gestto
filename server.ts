@@ -443,6 +443,13 @@ async function createStoreTables(slug: string, targetDb: any = rawDb) {
     await targetDb.execute(`ALTER TABLE ${prefix}financial ADD COLUMN commission_status TEXT DEFAULT 'none'`);
   } catch (e) {}
 
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN max_concurrent_clients INTEGER DEFAULT 1`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}catalog_items ADD COLUMN professional_ids TEXT DEFAULT '[]'`);
+  } catch (e) {}
+
   // Seed default professionals if empty
   try {
     const checkProfessionals = await targetDb.execute(`SELECT COUNT(*) as count FROM ${prefix}professionals`);
@@ -1470,23 +1477,56 @@ async function startServer() {
   });
 
   app.post("/api/appointments", async (req, res) => {
-    const { clinic_id, patient_id, date, time, description, status } = req.body;
+    const { clinic_id, patient_id, date, time, description, status, professional_id, professional_name } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO appointments (clinic_id, patient_id, date, time, description, status) VALUES (?, ?, ?, ?, ?, ?)",
-        args: [clinic_id || 1, patient_id, date, time, description, status || 'Scheduled']
+        sql: "INSERT INTO appointments (clinic_id, patient_id, date, time, description, status, professional_id, professional_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        args: [
+          clinic_id || 1,
+          patient_id,
+          date,
+          time,
+          description,
+          status || 'Scheduled',
+          professional_id ? Number(professional_id) : null,
+          professional_name || null
+        ]
       });
       res.json({ id: Number(result.lastInsertRowid) });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
   });
 
   app.put("/api/appointments/:id", async (req, res) => {
-      const { status } = req.body;
+      const { status, professional_id, professional_name, date, time, description } = req.body;
       try {
-          await db.execute({
-              sql: "UPDATE appointments SET status = ? WHERE id = ?",
-              args: [status, req.params.id]
-          });
+          let sql = "UPDATE appointments SET status = COALESCE(?, status)";
+          let args: any[] = [status];
+
+          if (professional_id !== undefined) {
+            sql += ", professional_id = ?";
+            args.push(professional_id ? Number(professional_id) : null);
+          }
+          if (professional_name !== undefined) {
+            sql += ", professional_name = ?";
+            args.push(professional_name || null);
+          }
+          if (date !== undefined) {
+            sql += ", date = ?";
+            args.push(date);
+          }
+          if (time !== undefined) {
+            sql += ", time = ?";
+            args.push(time);
+          }
+          if (description !== undefined) {
+            sql += ", description = ?";
+            args.push(description);
+          }
+
+          sql += " WHERE id = ?";
+          args.push(req.params.id);
+
+          await db.execute({ sql, args });
           res.json({ success: true });
       } catch (e: any) { res.status(500).json({ error: e.message }); }
   })
@@ -2001,22 +2041,39 @@ async function startServer() {
   });
 
   app.post("/api/catalog", async (req, res) => {
-    const { type, name, description, unit_price, unit_type, stock } = req.body;
+    const { type, name, description, unit_price, unit_type, stock, professional_ids } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO catalog_items (type, name, description, unit_price, unit_type, stock) VALUES (?, ?, ?, ?, ?, ?)",
-        args: [type, name, description, unit_price, unit_type, stock !== undefined ? stock : null]
+        sql: "INSERT INTO catalog_items (type, name, description, unit_price, unit_type, stock, professional_ids) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        args: [
+          type,
+          name,
+          description,
+          unit_price,
+          unit_type,
+          stock !== undefined && stock !== null ? Number(stock) : null,
+          professional_ids ? (typeof professional_ids === 'string' ? professional_ids : JSON.stringify(professional_ids)) : '[]'
+        ]
       });
       res.json({ id: Number(result.lastInsertRowid) });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
   });
   
   app.put("/api/catalog/:id", async (req, res) => {
-    const { type, name, description, unit_price, unit_type, stock } = req.body;
+    const { type, name, description, unit_price, unit_type, stock, professional_ids } = req.body;
     try {
       await db.execute({
-        sql: "UPDATE catalog_items SET type = ?, name = ?, description = ?, unit_price = ?, unit_type = ?, stock = ? WHERE id = ?",
-        args: [type, name, description, unit_price, unit_type, stock !== undefined ? stock : null, req.params.id]
+        sql: "UPDATE catalog_items SET type = ?, name = ?, description = ?, unit_price = ?, unit_type = ?, stock = ?, professional_ids = ? WHERE id = ?",
+        args: [
+          type,
+          name,
+          description,
+          unit_price,
+          unit_type,
+          stock !== undefined && stock !== null ? Number(stock) : null,
+          professional_ids ? (typeof professional_ids === 'string' ? professional_ids : JSON.stringify(professional_ids)) : '[]',
+          req.params.id
+        ]
       });
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ error: e.message }); }
@@ -2041,17 +2098,18 @@ async function startServer() {
   });
 
   app.post("/api/professionals", async (req, res) => {
-    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission } = req.body;
+    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO professionals (name, role, rating, avatar_url, commission_percentage, accumulated_commission) VALUES (?, ?, ?, ?, ?, ?)",
+        sql: "INSERT INTO professionals (name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients) VALUES (?, ?, ?, ?, ?, ?, ?)",
         args: [
           name, 
           role, 
           rating !== undefined && rating !== null ? Number(rating) : 5.0, 
           avatar_url || null,
           commission_percentage !== undefined ? Number(commission_percentage) : 0.0,
-          accumulated_commission !== undefined ? Number(accumulated_commission) : 0.0
+          accumulated_commission !== undefined ? Number(accumulated_commission) : 0.0,
+          max_concurrent_clients !== undefined ? Number(max_concurrent_clients) : 1
         ]
       });
       res.json({ id: Number(result.lastInsertRowid) });
@@ -2059,10 +2117,10 @@ async function startServer() {
   });
 
   app.put("/api/professionals/:id", async (req, res) => {
-    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission } = req.body;
+    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients } = req.body;
     try {
       await db.execute({
-        sql: "UPDATE professionals SET name = ?, role = ?, rating = ?, avatar_url = ?, commission_percentage = ?, accumulated_commission = COALESCE(?, accumulated_commission) WHERE id = ?",
+        sql: "UPDATE professionals SET name = ?, role = ?, rating = ?, avatar_url = ?, commission_percentage = ?, accumulated_commission = COALESCE(?, accumulated_commission), max_concurrent_clients = ? WHERE id = ?",
         args: [
           name, 
           role, 
@@ -2070,6 +2128,7 @@ async function startServer() {
           avatar_url || null,
           commission_percentage !== undefined ? Number(commission_percentage) : 0.0,
           accumulated_commission !== undefined ? Number(accumulated_commission) : null,
+          max_concurrent_clients !== undefined ? Number(max_concurrent_clients) : 1,
           req.params.id
         ]
       });
@@ -2408,22 +2467,57 @@ async function startServer() {
 
       let bookedTimes: string[] = [];
       if (professional_id && professional_id !== 'any') {
-        const bookedRes = await db.execute({
-          sql: "SELECT time FROM appointments WHERE date = ? AND status != 'cancelled' AND status != 'Cancelled' AND professional_id = ?",
-          args: [date as string, Number(professional_id)]
+        const capRes = await db.execute({
+          sql: "SELECT COALESCE(max_concurrent_clients, 1) as cap FROM professionals WHERE id = ?",
+          args: [Number(professional_id)]
         });
-        bookedTimes = bookedRes.rows.map(r => r.time as string);
-      } else {
-        const profsRes = await db.execute("SELECT COUNT(*) as count FROM professionals");
-        const totalProfs = Math.max(1, (profsRes.rows[0]?.count as number) || 1);
+        const cap = capRes.rows.length > 0 ? Number(capRes.rows[0].cap) : 1;
 
         const bookedRes = await db.execute({
-          sql: "SELECT time, COUNT(*) as count FROM appointments WHERE date = ? AND status != 'cancelled' AND status != 'Cancelled' GROUP BY time",
-          args: [date as string]
+          sql: "SELECT time, COUNT(*) as count FROM appointments WHERE date = ? AND status != 'cancelled' AND status != 'Cancelled' AND professional_id = ? GROUP BY time",
+          args: [date as string, Number(professional_id)]
         });
         bookedTimes = bookedRes.rows
-          .filter((r: any) => (r.count as number) >= totalProfs)
+          .filter((r: any) => Number(r.count) >= cap)
           .map((r: any) => r.time as string);
+      } else {
+        const profsRes = await db.execute("SELECT id, COALESCE(max_concurrent_clients, 1) as cap FROM professionals");
+        const profsList = profsRes.rows.map((p: any) => ({ id: Number(p.id), cap: Number(p.cap) }));
+
+        if (profsList.length === 0) {
+          const bookedRes = await db.execute({
+            sql: "SELECT time, COUNT(*) as count FROM appointments WHERE date = ? AND status != 'cancelled' AND status != 'Cancelled' GROUP BY time",
+            args: [date as string]
+          });
+          bookedTimes = bookedRes.rows
+            .filter((r: any) => Number(r.count) >= 1)
+            .map((r: any) => r.time as string);
+        } else {
+          const bookedRes = await db.execute({
+            sql: "SELECT time, professional_id, COUNT(*) as count FROM appointments WHERE date = ? AND status != 'cancelled' AND status != 'Cancelled' AND professional_id IS NOT NULL GROUP BY time, professional_id",
+            args: [date as string]
+          });
+
+          const timeToProfCount: Record<string, Record<number, number>> = {};
+          bookedRes.rows.forEach((row: any) => {
+            const time = row.time as string;
+            const pid = Number(row.professional_id);
+            const count = Number(row.count);
+            if (!timeToProfCount[time]) {
+              timeToProfCount[time] = {};
+            }
+            timeToProfCount[time][pid] = count;
+          });
+
+          bookedTimes = slots.filter(slot => {
+            const profsAtSlot = timeToProfCount[slot] || {};
+            const hasAvailableProf = profsList.some(p => {
+              const currentBookings = profsAtSlot[p.id] || 0;
+              return currentBookings < p.cap;
+            });
+            return !hasAvailableProf;
+          });
+        }
       }
 
       const available = slots.filter(s => !bookedTimes.includes(s));

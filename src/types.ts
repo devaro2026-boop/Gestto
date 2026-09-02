@@ -25,6 +25,8 @@ export interface Appointment {
   description: string;
   status: string;
   created_at: string;
+  professional_id?: number | null;
+  professional_name?: string | null;
 }
 
 export interface Anamnesis {
@@ -110,6 +112,7 @@ export interface CatalogItem {
   unit_price: number;
   unit_type: string; // 'unidade', 'ml', 'sessão'
   stock?: number;
+  professional_ids?: string; // stringified JSON array of professional ids
   created_at: string;
 }
 
@@ -143,6 +146,7 @@ export interface Professional {
   avatar_url?: string;
   commission_percentage?: number;
   accumulated_commission?: number;
+  max_concurrent_clients?: number;
   created_at?: string;
 }
 

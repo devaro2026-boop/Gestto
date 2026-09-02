@@ -881,6 +881,45 @@ export default function ClientPortal() {
         </div>
       </div>
 
+      {/* PWA Installation Banner */}
+      <div className="bg-[#fbf9f5] border-b border-[#ebdcd0] py-3 px-4 md:px-8">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
+          <div className="flex items-center space-x-3 text-left">
+            <div className="w-9 h-9 rounded-xl bg-[#a38e74] flex items-center justify-center text-white font-black text-xs shadow-sm shrink-0 uppercase">
+              G
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-gray-900 uppercase tracking-wider">Instalar Portal Gestto</h4>
+              <p className="text-[10px] md:text-[11px] text-gray-500 font-semibold leading-normal">
+                {isInstallable 
+                  ? 'Adicione este portal à sua tela inicial para agendamentos rápidos e acompanhamento em tempo real.'
+                  : 'Para instalar o Gestto no seu celular, abra esta página fora do iFrame em seu navegador móvel e clique no menu de instalação.'
+                }
+              </p>
+            </div>
+          </div>
+          {isInstallable ? (
+            <button 
+              onClick={promptInstall}
+              className="bg-[#a38e74] hover:bg-[#8f7b62] text-white text-[10px] font-black uppercase tracking-wider px-4 py-2 rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Instalar</span>
+            </button>
+          ) : (
+            <a 
+              href={window.location.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-white border border-[#ebdcd0] hover:bg-gray-50 text-[#a38e74] text-[10px] font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all shadow-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Nova Guia</span>
+            </a>
+          )}
+        </div>
+      </div>
+
       {/* Main Tabbed Navigation bar */}
       <div className="bg-white border-b border-gray-200 sticky top-0 z-20 shadow-xs">
         <div className="max-w-6xl mx-auto px-4 md:px-8 flex items-center space-x-6">
@@ -1079,43 +1118,68 @@ export default function ClientPortal() {
 
                   {/* Specialist grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {professionals.map(prof => {
-                      const isSelected = selectedProfessional?.id === prof.id;
-                      return (
-                        <div
-                          key={prof.id}
-                          onClick={() => { setSelectedProfessional(prof); setBookingStep(3); }}
-                          className={`bg-white p-5 rounded-3xl border transition-all cursor-pointer flex items-center justify-between gap-4 shadow-xs relative ${isSelected ? 'border-[#a38e74] ring-2 ring-[#a38e74]/10' : 'border-gray-200 hover:border-gray-300'}`}
-                        >
-                          <div className="flex items-center space-x-3.5 text-left">
-                            {prof.avatar_url ? (
-                              <img
-                                src={prof.avatar_url}
-                                alt={prof.name}
-                                className="w-12 h-12 rounded-full object-cover border border-gray-100 shrink-0"
-                                referrerPolicy="no-referrer"
-                              />
-                            ) : (
-                              <div className="shrink-0 w-12 h-12 rounded-full bg-gradient-to-tr from-[#ebdcd0] to-[#dfd3c3] text-[#5c4f3c] font-black flex items-center justify-center text-xs shadow-inner shrink-0">
-                                {prof.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                            <div className="space-y-0.5">
-                              <h4 className="font-bold text-gray-900 text-xs sm:text-sm">{prof.name}</h4>
-                              <p className="text-[10px] sm:text-xs text-[#a38e74] font-bold uppercase tracking-wider">{prof.role}</p>
-                              <div className="flex items-center gap-1 pt-0.5">
-                                <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-                                <span className="text-[10px] font-bold text-gray-600">{prof.rating.toFixed(1)}</span>
+                    {(() => {
+                      const eligibleProfessionals = professionals.filter(prof => {
+                        if (selectedServices.length === 0) return true;
+                        return selectedServices.every(service => {
+                          const idsStr = service.professional_ids;
+                          if (!idsStr || idsStr === '[]') return true;
+                          try {
+                            const allowedIds: number[] = typeof idsStr === 'string' ? JSON.parse(idsStr) : idsStr;
+                            if (allowedIds.length === 0) return true;
+                            return allowedIds.includes(prof.id);
+                          } catch (e) {
+                            return true;
+                          }
+                        });
+                      });
+
+                      if (eligibleProfessionals.length === 0) {
+                        return (
+                          <div className="col-span-2 text-center py-8 text-sm text-gray-500 italic bg-gray-50/50 rounded-2xl border border-dashed border-gray-100">
+                            Nenhum especialista disponível para os serviços selecionados.
+                          </div>
+                        );
+                      }
+
+                      return eligibleProfessionals.map(prof => {
+                        const isSelected = selectedProfessional?.id === prof.id;
+                        return (
+                          <div
+                            key={prof.id}
+                            onClick={() => { setSelectedProfessional(prof); setBookingStep(3); }}
+                            className={`bg-white p-5 rounded-3xl border transition-all cursor-pointer flex items-center justify-between gap-4 shadow-xs relative ${isSelected ? 'border-[#a38e74] ring-2 ring-[#a38e74]/10' : 'border-gray-200 hover:border-gray-300'}`}
+                          >
+                            <div className="flex items-center space-x-3.5 text-left">
+                              {prof.avatar_url ? (
+                                <img
+                                  src={prof.avatar_url}
+                                  alt={prof.name}
+                                  className="w-12 h-12 rounded-full object-cover border border-gray-100 shrink-0"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                <div className="shrink-0 w-12 h-12 rounded-full bg-gradient-to-tr from-[#ebdcd0] to-[#dfd3c3] text-[#5c4f3c] font-black flex items-center justify-center text-xs shadow-inner shrink-0">
+                                  {prof.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="space-y-0.5">
+                                <h4 className="font-bold text-gray-900 text-xs sm:text-sm">{prof.name}</h4>
+                                <p className="text-[10px] sm:text-xs text-[#a38e74] font-bold uppercase tracking-wider">{prof.role}</p>
+                                <div className="flex items-center gap-1 pt-0.5">
+                                  <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
+                                  <span className="text-[10px] font-bold text-gray-600">{prof.rating.toFixed(1)}</span>
+                                </div>
                               </div>
                             </div>
+                            
+                            <button className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${isSelected ? 'bg-[#a38e74] text-white' : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200'}`}>
+                              {isSelected ? 'Selecionado' : 'Escolher'}
+                            </button>
                           </div>
-                          
-                          <button className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${isSelected ? 'bg-[#a38e74] text-white' : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200'}`}>
-                            {isSelected ? 'Selecionado' : 'Escolher'}
-                          </button>
-                        </div>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               )}
