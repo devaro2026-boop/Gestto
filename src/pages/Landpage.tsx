@@ -60,6 +60,8 @@ export default function Landpage() {
   // Editing Clinic State
   const [editingClinicId, setEditingClinicId] = useState<number | null>(null);
   const [editName, setEditName] = useState('');
+  const [editAdminEmail, setEditAdminEmail] = useState('');
+  const [editAdminPassword, setEditAdminPassword] = useState('');
   const [editDbUrl, setEditDbUrl] = useState('');
   const [editDbToken, setEditDbToken] = useState('');
   const [editStatus, setEditStatus] = useState<'pago' | 'atraso' | 'pendente'>('pago');
@@ -429,6 +431,8 @@ export default function Landpage() {
   const handleStartEdit = (clinic: Clinic) => {
     setEditingClinicId(clinic.id);
     setEditName(clinic.name);
+    setEditAdminEmail(clinic.admin_email || '');
+    setEditAdminPassword(clinic.admin_password || '');
     setEditDbUrl(clinic.db_url || '');
     setEditDbToken(clinic.db_token || '');
     setEditStatus(clinic.billing_status || 'pago');
@@ -457,7 +461,9 @@ export default function Landpage() {
           billing_due_date: editDueDate || null,
           is_blocked: editIsBlocked ? 1 : 0,
           monthly_fee: editMonthlyFee ? Number(editMonthlyFee) : 149.90,
-          store_type: editStoreType
+          store_type: editStoreType,
+          admin_email: editAdminEmail,
+          admin_password: editAdminPassword
         })
       });
 
@@ -808,6 +814,7 @@ export default function Landpage() {
                           <div className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider flex flex-wrap gap-x-4">
                             <span>Slug: {clinic.slug}</span>
                             <span>Email: {clinic.admin_email}</span>
+                            <span className="lowercase font-mono text-gray-500 font-bold">Senha: {clinic.admin_password || 'gestto2026'}</span>
                             <span className="text-[#a38e74] font-bold">
                               Mensalidade: {clinic.monthly_fee !== undefined && clinic.monthly_fee !== null ? (clinic.monthly_fee === 0 ? 'Grátis' : clinic.monthly_fee.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })) : 'R$ 149,90'}
                             </span>
@@ -1274,6 +1281,32 @@ export default function Landpage() {
                   onChange={e => setEditName(e.target.value)}
                   className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">E-mail Administrativo</label>
+                  <input
+                    type="email"
+                    required
+                    value={editAdminEmail}
+                    onChange={e => setEditAdminEmail(e.target.value)}
+                    className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold"
+                    placeholder="exemplo@gestto.com"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Senha do Administrador</label>
+                  <input
+                    type="text"
+                    required
+                    value={editAdminPassword}
+                    onChange={e => setEditAdminPassword(e.target.value)}
+                    className="w-full text-xs px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:border-[#c5b49f] focus:bg-white outline-none transition-all font-semibold font-mono"
+                    placeholder="Mínimo 6 caracteres"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

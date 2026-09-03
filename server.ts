@@ -915,7 +915,7 @@ async function startServer() {
   // Update clinic details (billing, db credentials, status, blocked)
   app.put("/api/hub/clinics/:id", async (req, res) => {
     const { id } = req.params;
-    const { name, db_url, db_token, billing_status, billing_due_date, is_blocked, monthly_fee, store_type } = req.body;
+    const { name, db_url, db_token, billing_status, billing_due_date, is_blocked, monthly_fee, store_type, admin_email, admin_password } = req.body;
 
     try {
       const clinicRes = await rawDb.execute({
@@ -940,7 +940,9 @@ async function startServer() {
                 billing_due_date = ?, 
                 is_blocked = ?,
                 monthly_fee = ?,
-                store_type = ?
+                store_type = ?,
+                admin_email = ?,
+                admin_password = ?
               WHERE id = ?`,
         args: [
           name, 
@@ -951,6 +953,8 @@ async function startServer() {
           is_blocked ? 1 : 0, 
           feeVal,
           store_type || 'ambos',
+          admin_email ? String(admin_email).trim().toLowerCase() : null,
+          admin_password ? String(admin_password).trim() : null,
           id
         ]
       });
