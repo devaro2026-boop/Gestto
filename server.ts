@@ -859,42 +859,47 @@ async function startServer() {
   // ==========================================
 
   app.post("/api/hub/login", async (req, res) => {
-    const { email, password } = req.body;
-    const allowedEmails = ['devaro2026@gmail.com', 'financeiro@gestto.com'];
-    
-    if (!email || !password) {
-      return res.status(400).json({ error: "E-mail e senha são obrigatórios." });
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-    const cleanPassword = String(password).trim();
-
-    if (!allowedEmails.includes(cleanEmail)) {
-      return res.status(401).json({ error: "Este e-mail não possui acesso de administrador do HUB." });
-    }
-
-    // Build list of valid passwords to ensure the user can always log in under any circumstance
-    const validPasswords = ["gestto2026", "devaro2026", "gestto2025"];
-    
-    // Add password from environment variable if it exists
-    if (process.env.HUB_PASSWORD) {
-      let envPass = String(process.env.HUB_PASSWORD).trim();
-      // Remove possible quotes
-      if (envPass.startsWith('"') && envPass.endsWith('"')) envPass = envPass.slice(1, -1);
-      if (envPass.startsWith("'") && envPass.endsWith("'")) envPass = envPass.slice(1, -1);
-      if (envPass && !validPasswords.includes(envPass)) {
-        validPasswords.push(envPass);
+    try {
+      const { email, password } = req.body || {};
+      const allowedEmails = ['devaro2026@gmail.com', 'financeiro@gestto.com'];
+      
+      if (!email || !password) {
+        return res.status(400).json({ error: "E-mail e senha são obrigatórios." });
       }
+
+      const cleanEmail = String(email).trim().toLowerCase();
+      const cleanPassword = String(password).trim();
+
+      if (!allowedEmails.includes(cleanEmail)) {
+        return res.status(401).json({ error: "Este e-mail não possui acesso de administrador do HUB." });
+      }
+
+      // Build list of valid passwords to ensure the user can always log in under any circumstance
+      const validPasswords = ["gestto2026", "devaro2026", "gestto2025"];
+      
+      // Add password from environment variable if it exists
+      if (process.env.HUB_PASSWORD) {
+        let envPass = String(process.env.HUB_PASSWORD).trim();
+        // Remove possible quotes
+        if (envPass.startsWith('"') && envPass.endsWith('"')) envPass = envPass.slice(1, -1);
+        if (envPass.startsWith("'") && envPass.endsWith("'")) envPass = envPass.slice(1, -1);
+        if (envPass && !validPasswords.includes(envPass)) {
+          validPasswords.push(envPass);
+        }
+      }
+
+      const matchesPassword = validPasswords.includes(cleanPassword);
+
+      if (!matchesPassword) {
+        console.warn(`[HUB Login Fail] Email: ${cleanEmail}`);
+        return res.status(401).json({ error: "Senha incorreta. Verifique suas credenciais mestre." });
+      }
+
+      res.json({ success: true, email: cleanEmail });
+    } catch (e: any) {
+      console.error("[HUB Login Error]:", e);
+      res.status(500).json({ error: e.message || "Erro interno do servidor ao autenticar." });
     }
-
-    const matchesPassword = validPasswords.includes(cleanPassword);
-
-    if (!matchesPassword) {
-      console.warn(`[HUB Login Fail] Email: ${cleanEmail}`);
-      return res.status(401).json({ error: "Senha incorreta. Verifique suas credenciais mestre." });
-    }
-
-    res.json({ success: true, email: cleanEmail });
   });
 
   // List all clinics in detail (Hub Dashboard)

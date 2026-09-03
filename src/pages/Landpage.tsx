@@ -310,7 +310,24 @@ export default function Landpage() {
         })
       });
 
-      const data = await res.json();
+      const responseText = await res.text();
+      let data: any = {};
+      try {
+        data = JSON.parse(responseText);
+      } catch (e) {
+        if (res.status === 404) {
+          throw new Error('Rota de login não encontrada (Erro 404). Por favor, verifique as configurações do servidor.');
+        } else if (res.status === 403) {
+          throw new Error('Acesso recusado pelo Cloudflare (Erro 403). Verifique se o IP está bloqueado ou se há regras de WAF ativas.');
+        } else if (res.status === 502 || res.status === 504) {
+          throw new Error(`Servidor inacessível no momento (Erro ${res.status}). Gateway temporariamente indisponível.`);
+        } else if (!responseText || responseText.trim().length === 0) {
+          throw new Error(`Resposta vazia recebida do servidor (Status ${res.status}).`);
+        } else {
+          throw new Error(`Erro na autenticação. O servidor retornou um formato inesperado (${res.status}). Detalhes: ${responseText.substring(0, 100)}...`);
+        }
+      }
+
       if (!res.ok) {
         throw new Error(data.error || 'Erro ao efetuar login.');
       }
