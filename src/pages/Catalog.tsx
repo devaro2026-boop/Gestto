@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { CatalogItem, Professional } from '../types';
-import { Plus, Trash2, Edit3, Package as PackageIcon, Syringe, UserCheck, Star, Briefcase, MessageSquare, Upload, Image as ImageIcon } from 'lucide-react';
+import { Plus, Trash2, Edit3, Package as PackageIcon, Syringe, UserCheck, Star, Briefcase, MessageSquare, Upload, Image as ImageIcon, Home, Building2, MapPin, Car, Clock } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
 
 interface Review {
@@ -23,7 +23,9 @@ export default function Catalog() {
     description: '',
     unit_price: 0,
     unit_type: 'sessão',
-    stock: undefined
+    stock: undefined,
+    service_location: 'both',
+    home_travel_fee: 0
   });
   const [editingId, setEditingId] = useState<number | null>(null);
 
@@ -35,6 +37,11 @@ export default function Catalog() {
   const [profAvatar, setProfAvatar] = useState('');
   const [profCommission, setProfCommission] = useState('0');
   const [profCapacity, setProfCapacity] = useState('1');
+  const [profServiceModes, setProfServiceModes] = useState<'both' | 'clinic_only' | 'home_only'>('both');
+  const [profHomeEnabled, setProfHomeEnabled] = useState(true);
+  const [profTravelFee, setProfTravelFee] = useState('15');
+  const [profHomeRadius, setProfHomeRadius] = useState('Toda a cidade e região');
+  const [profHomeBuffer, setProfHomeBuffer] = useState('30');
   const [profEditingId, setProfEditingId] = useState<number | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -135,7 +142,12 @@ export default function Catalog() {
       avatar_url: profAvatar || null,
       rating: 5.0,
       commission_percentage: Number(profCommission) || 0,
-      max_concurrent_clients: Number(profCapacity) || 1
+      max_concurrent_clients: Number(profCapacity) || 1,
+      service_modes: profServiceModes,
+      home_service_enabled: profHomeEnabled ? 1 : 0,
+      default_travel_fee: Number(profTravelFee) || 0,
+      home_service_radius: profHomeRadius || 'Toda a cidade e região',
+      home_buffer_minutes: Number(profHomeBuffer) || 30
     };
 
     if (profEditingId) {
@@ -157,6 +169,11 @@ export default function Catalog() {
     setProfAvatar('');
     setProfCommission('0');
     setProfCapacity('1');
+    setProfServiceModes('both');
+    setProfHomeEnabled(true);
+    setProfTravelFee('15');
+    setProfHomeRadius('Toda a cidade e região');
+    setProfHomeBuffer('30');
     setProfEditingId(null);
     setShowProfForm(false);
     fetchProfessionals();
@@ -168,6 +185,11 @@ export default function Catalog() {
     setProfAvatar(prof.avatar_url || '');
     setProfCommission(String(prof.commission_percentage || 0));
     setProfCapacity(String(prof.max_concurrent_clients || 1));
+    setProfServiceModes(prof.service_modes || 'both');
+    setProfHomeEnabled(prof.home_service_enabled !== undefined ? Boolean(prof.home_service_enabled) : true);
+    setProfTravelFee(String(prof.default_travel_fee !== undefined ? prof.default_travel_fee : 15));
+    setProfHomeRadius(prof.home_service_radius || 'Toda a cidade e região');
+    setProfHomeBuffer(String(prof.home_buffer_minutes || 30));
     setProfEditingId(prof.id);
     setShowProfForm(true);
   };
@@ -399,6 +421,20 @@ export default function Catalog() {
                     <option value="pacote">Pacote</option>
                   </select>
                 </div>
+                {formData.type === 'service' && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Onde este serviço é realizado?</label>
+                    <select 
+                      className="w-full p-2.5 border border-gray-300 rounded-xl bg-white outline-none focus:border-blue-500 font-medium text-gray-800"
+                      value={formData.service_location || 'both'}
+                      onChange={e => setFormData({ ...formData, service_location: e.target.value as any })}
+                    >
+                      <option value="both">✨ Presencial e a Domicílio (Ambos)</option>
+                      <option value="clinic_only">🏢 Apenas no Estabelecimento / Salão</option>
+                      <option value="home_only">🏠 Apenas a Domicílio (Home Care / Manicure)</option>
+                    </select>
+                  </div>
+                )}
                  {formData.type === 'product' && (
                   <div className="md:col-span-2">
                     <label className="block text-sm font-medium text-gray-700 mb-1">Quantidade em Estoque</label>
@@ -485,24 +521,43 @@ export default function Catalog() {
                           Estoque: {item.stock !== undefined && item.stock !== null ? `${item.stock} ${item.unit_type}` : 'Sem estoque'}
                         </span>
                       )}
-                      {item.type === 'service' && (() => {
-                        const profIds: number[] = item.professional_ids ? 
-                          (typeof item.professional_ids === 'string' ? JSON.parse(item.professional_ids) : item.professional_ids) 
-                          : [];
-                        if (profIds.length === 0) {
-                          return <p className="text-[11px] text-gray-400 mt-1 italic">Qualquer profissional realiza</p>;
-                        }
-                        const names = professionals
-                          .filter(p => profIds.includes(p.id))
-                          .map(p => p.name.split(' ')[0]);
-                        if (names.length === 0) return null;
-                        return (
-                          <div className="flex items-center space-x-1 mt-1 text-[11px] text-emerald-600 font-medium">
-                            <span>Realizado por:</span>
-                            <span className="bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-100">{names.join(', ')}</span>
-                          </div>
-                        );
-                      })()}
+                      {item.type === 'service' && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            item.service_location === 'home_only'
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : item.service_location === 'clinic_only'
+                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                              : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          }`}>
+                            {item.service_location === 'home_only' ? (
+                              <><Home className="w-3 h-3" /> A Domicílio</>
+                            ) : item.service_location === 'clinic_only' ? (
+                              <><Building2 className="w-3 h-3" /> No Salão/Clínica</>
+                            ) : (
+                              <><Home className="w-3 h-3" /> No Salão & Domicílio</>
+                            )}
+                          </span>
+
+                          {(() => {
+                            const profIds: number[] = item.professional_ids ? 
+                              (typeof item.professional_ids === 'string' ? JSON.parse(item.professional_ids) : item.professional_ids) 
+                              : [];
+                            if (profIds.length === 0) {
+                              return <span className="text-[10px] text-gray-400 italic">Todos os profissionais</span>;
+                            }
+                            const names = professionals
+                              .filter(p => profIds.includes(p.id))
+                              .map(p => p.name.split(' ')[0]);
+                            if (names.length === 0) return null;
+                            return (
+                              <span className="text-[10px] text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded-md border border-emerald-100 font-semibold">
+                                Prof: {names.join(', ')}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center justify-between sm:justify-end gap-6 sm:w-1/3">
@@ -588,6 +643,79 @@ export default function Catalog() {
                   />
                 </div>
                 
+                {/* Home Service Configuration */}
+                <div className="md:col-span-4 bg-amber-50/70 border border-amber-200/90 rounded-2xl p-4 space-y-4 text-left">
+                  <div className="flex items-center space-x-2">
+                    <Home className="w-5 h-5 text-amber-700 shrink-0" />
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950">Atendimento a Domicílio (Profissional Liberal / Manicure / Home Care)</h4>
+                      <p className="text-[11px] text-amber-800">Configure se este profissional atende na residência do cliente e as taxas de deslocamento</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Modalidade</label>
+                      <select
+                        className="w-full p-2.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-amber-500"
+                        value={profServiceModes}
+                        onChange={e => {
+                          const val = e.target.value as any;
+                          setProfServiceModes(val);
+                          if (val === 'clinic_only') setProfHomeEnabled(false);
+                          else setProfHomeEnabled(true);
+                        }}
+                      >
+                        <option value="both">✨ Na Clínica/Salão & Domicílio</option>
+                        <option value="clinic_only">🏢 Apenas no Salão/Clínica</option>
+                        <option value="home_only">🏠 Apenas a Domicílio (Home Care)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Taxa de Deslocamento (R$)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.50"
+                        placeholder="Ex: 15.00"
+                        className="w-full p-2.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-amber-500"
+                        value={profTravelFee}
+                        onChange={e => setProfTravelFee(e.target.value)}
+                        disabled={profServiceModes === 'clinic_only'}
+                      />
+                      <span className="text-[10px] text-gray-400">Valor de deslocamento adicionado à visita</span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Tempo de Deslocamento (min)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="5"
+                        placeholder="Ex: 30"
+                        className="w-full p-2.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-amber-500"
+                        value={profHomeBuffer}
+                        onChange={e => setProfHomeBuffer(e.target.value)}
+                        disabled={profServiceModes === 'clinic_only'}
+                      />
+                      <span className="text-[10px] text-gray-400">Buffer para o trajeto na agenda</span>
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Bairros e Regiões Atendidas</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Atende em toda a cidade, centro e bairros da Zona Sul"
+                        className="w-full p-2.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-amber-500"
+                        value={profHomeRadius}
+                        onChange={e => setProfHomeRadius(e.target.value)}
+                        disabled={profServiceModes === 'clinic_only'}
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 {/* Advanced File Upload for Professional Image */}
                 <div className="md:col-span-4">
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Foto de Perfil do Profissional</label>
@@ -641,7 +769,7 @@ export default function Catalog() {
                   </div>
                 </div>
 
-                <div className="md:col-span-3 flex justify-end mt-2">
+                <div className="md:col-span-4 flex justify-end mt-2">
                   <button type="submit" className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl font-semibold text-sm transition-colors">
                     Salvar Profissional
                   </button>
@@ -654,6 +782,7 @@ export default function Catalog() {
             <ul className="divide-y divide-gray-50">
               {professionals.map(prof => {
                 const initials = prof.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+                const isHomeService = prof.service_modes !== 'clinic_only' && prof.home_service_enabled !== 0;
                 return (
                   <li key={prof.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-5 hover:bg-gray-50/50 transition-colors gap-4">
                     <div className="flex items-center space-x-3 md:space-x-4">
@@ -669,7 +798,7 @@ export default function Catalog() {
                           {initials}
                         </div>
                       )}
-                      <div className="min-w-0">
+                      <div className="min-w-0 text-left">
                         <h4 className="text-sm md:text-base font-bold text-gray-900 truncate flex items-center gap-2">
                           {prof.name}
                         </h4>
@@ -677,6 +806,39 @@ export default function Catalog() {
                           <Briefcase className="w-3.5 h-3.5 shrink-0" />
                           <span>{prof.role}</span>
                         </p>
+                        
+                        {/* Location and home visit badge */}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            prof.service_modes === 'home_only'
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : prof.service_modes === 'clinic_only'
+                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                              : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          }`}>
+                            {prof.service_modes === 'home_only' ? (
+                              <><Home className="w-3 h-3" /> Apenas a Domicílio</>
+                            ) : prof.service_modes === 'clinic_only' ? (
+                              <><Building2 className="w-3 h-3" /> Apenas no Salão/Clínica</>
+                            ) : (
+                              <><Home className="w-3 h-3" /> No Salão & a Domicílio</>
+                            )}
+                          </span>
+
+                          {isHomeService && (prof.default_travel_fee || 0) > 0 && (
+                            <span className="text-[10px] text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md font-semibold flex items-center gap-1">
+                              <Car className="w-3 h-3 text-amber-600" />
+                              Taxa: {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(prof.default_travel_fee || 0)}
+                            </span>
+                          )}
+
+                          {isHomeService && prof.home_service_radius && (
+                            <span className="text-[10px] text-gray-500 bg-gray-50 px-2 py-0.5 rounded-md font-medium flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-gray-400" />
+                              {prof.home_service_radius}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-6 sm:w-2/3">

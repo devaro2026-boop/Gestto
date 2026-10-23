@@ -450,6 +450,38 @@ async function createStoreTables(slug: string, targetDb: any = rawDb) {
     await targetDb.execute(`ALTER TABLE ${prefix}catalog_items ADD COLUMN professional_ids TEXT DEFAULT '[]'`);
   } catch (e) {}
 
+  // Home service / Atendimento a domicílio migrations
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}appointments ADD COLUMN service_location TEXT DEFAULT 'clinic'`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}appointments ADD COLUMN client_address TEXT DEFAULT NULL`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}appointments ADD COLUMN travel_fee REAL DEFAULT 0.0`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN service_modes TEXT DEFAULT 'both'`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN home_service_enabled INTEGER DEFAULT 1`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN default_travel_fee REAL DEFAULT 0.0`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN home_service_radius TEXT DEFAULT 'Toda a cidade'`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}professionals ADD COLUMN home_buffer_minutes INTEGER DEFAULT 30`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}catalog_items ADD COLUMN service_location TEXT DEFAULT 'both'`);
+  } catch (e) {}
+  try {
+    await targetDb.execute(`ALTER TABLE ${prefix}catalog_items ADD COLUMN home_travel_fee REAL DEFAULT 0.0`);
+  } catch (e) {}
+
   // Seed default professionals if empty
   try {
     const checkProfessionals = await targetDb.execute(`SELECT COUNT(*) as count FROM ${prefix}professionals`);
@@ -1486,10 +1518,13 @@ async function startServer() {
   });
 
   app.post("/api/appointments", async (req, res) => {
-    const { clinic_id, patient_id, date, time, description, status, professional_id, professional_name } = req.body;
+    const { 
+      clinic_id, patient_id, date, time, description, status, professional_id, professional_name,
+      service_location, client_address, travel_fee 
+    } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO appointments (clinic_id, patient_id, date, time, description, status, professional_id, professional_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        sql: "INSERT INTO appointments (clinic_id, patient_id, date, time, description, status, professional_id, professional_name, service_location, client_address, travel_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         args: [
           clinic_id || 1,
           patient_id,
@@ -1498,7 +1533,10 @@ async function startServer() {
           description,
           status || 'Scheduled',
           professional_id ? Number(professional_id) : null,
-          professional_name || null
+          professional_name || null,
+          service_location || 'clinic',
+          client_address ? (typeof client_address === 'string' ? client_address : JSON.stringify(client_address)) : null,
+          travel_fee !== undefined ? Number(travel_fee) : 0.0
         ]
       });
       res.json({ id: Number(result.lastInsertRowid) });
@@ -1506,7 +1544,7 @@ async function startServer() {
   });
 
   app.put("/api/appointments/:id", async (req, res) => {
-      const { status, professional_id, professional_name, date, time, description } = req.body;
+      const { status, professional_id, professional_name, date, time, description, service_location, client_address, travel_fee } = req.body;
       try {
           let sql = "UPDATE appointments SET status = COALESCE(?, status)";
           let args: any[] = [status];
@@ -1530,6 +1568,18 @@ async function startServer() {
           if (description !== undefined) {
             sql += ", description = ?";
             args.push(description);
+          }
+          if (service_location !== undefined) {
+            sql += ", service_location = ?";
+            args.push(service_location);
+          }
+          if (client_address !== undefined) {
+            sql += ", client_address = ?";
+            args.push(typeof client_address === 'string' ? client_address : JSON.stringify(client_address));
+          }
+          if (travel_fee !== undefined) {
+            sql += ", travel_fee = ?";
+            args.push(Number(travel_fee));
           }
 
           sql += " WHERE id = ?";
@@ -2050,29 +2100,10 @@ async function startServer() {
   });
 
   app.post("/api/catalog", async (req, res) => {
-    const { type, name, description, unit_price, unit_type, stock, professional_ids } = req.body;
+    const { type, name, description, unit_price, unit_type, stock, professional_ids, service_location, home_travel_fee } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO catalog_items (type, name, description, unit_price, unit_type, stock, professional_ids) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        args: [
-          type,
-          name,
-          description,
-          unit_price,
-          unit_type,
-          stock !== undefined && stock !== null ? Number(stock) : null,
-          professional_ids ? (typeof professional_ids === 'string' ? professional_ids : JSON.stringify(professional_ids)) : '[]'
-        ]
-      });
-      res.json({ id: Number(result.lastInsertRowid) });
-    } catch (e: any) { res.status(500).json({ error: e.message }); }
-  });
-  
-  app.put("/api/catalog/:id", async (req, res) => {
-    const { type, name, description, unit_price, unit_type, stock, professional_ids } = req.body;
-    try {
-      await db.execute({
-        sql: "UPDATE catalog_items SET type = ?, name = ?, description = ?, unit_price = ?, unit_type = ?, stock = ?, professional_ids = ? WHERE id = ?",
+        sql: "INSERT INTO catalog_items (type, name, description, unit_price, unit_type, stock, professional_ids, service_location, home_travel_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         args: [
           type,
           name,
@@ -2081,6 +2112,29 @@ async function startServer() {
           unit_type,
           stock !== undefined && stock !== null ? Number(stock) : null,
           professional_ids ? (typeof professional_ids === 'string' ? professional_ids : JSON.stringify(professional_ids)) : '[]',
+          service_location || 'both',
+          home_travel_fee !== undefined ? Number(home_travel_fee) : 0.0
+        ]
+      });
+      res.json({ id: Number(result.lastInsertRowid) });
+    } catch (e: any) { res.status(500).json({ error: e.message }); }
+  });
+  
+  app.put("/api/catalog/:id", async (req, res) => {
+    const { type, name, description, unit_price, unit_type, stock, professional_ids, service_location, home_travel_fee } = req.body;
+    try {
+      await db.execute({
+        sql: "UPDATE catalog_items SET type = ?, name = ?, description = ?, unit_price = ?, unit_type = ?, stock = ?, professional_ids = ?, service_location = ?, home_travel_fee = ? WHERE id = ?",
+        args: [
+          type,
+          name,
+          description,
+          unit_price,
+          unit_type,
+          stock !== undefined && stock !== null ? Number(stock) : null,
+          professional_ids ? (typeof professional_ids === 'string' ? professional_ids : JSON.stringify(professional_ids)) : '[]',
+          service_location || 'both',
+          home_travel_fee !== undefined ? Number(home_travel_fee) : 0.0,
           req.params.id
         ]
       });
@@ -2107,10 +2161,16 @@ async function startServer() {
   });
 
   app.post("/api/professionals", async (req, res) => {
-    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients } = req.body;
+    const { 
+      name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients,
+      service_modes, home_service_enabled, default_travel_fee, home_service_radius, home_buffer_minutes
+    } = req.body;
     try {
       const result = await db.execute({
-        sql: "INSERT INTO professionals (name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        sql: `INSERT INTO professionals (
+          name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients,
+          service_modes, home_service_enabled, default_travel_fee, home_service_radius, home_buffer_minutes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           name, 
           role, 
@@ -2118,7 +2178,12 @@ async function startServer() {
           avatar_url || null,
           commission_percentage !== undefined ? Number(commission_percentage) : 0.0,
           accumulated_commission !== undefined ? Number(accumulated_commission) : 0.0,
-          max_concurrent_clients !== undefined ? Number(max_concurrent_clients) : 1
+          max_concurrent_clients !== undefined ? Number(max_concurrent_clients) : 1,
+          service_modes || 'both',
+          home_service_enabled !== undefined ? (home_service_enabled ? 1 : 0) : 1,
+          default_travel_fee !== undefined ? Number(default_travel_fee) : 0.0,
+          home_service_radius || 'Toda a cidade',
+          home_buffer_minutes !== undefined ? Number(home_buffer_minutes) : 30
         ]
       });
       res.json({ id: Number(result.lastInsertRowid) });
@@ -2126,10 +2191,19 @@ async function startServer() {
   });
 
   app.put("/api/professionals/:id", async (req, res) => {
-    const { name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients } = req.body;
+    const { 
+      name, role, rating, avatar_url, commission_percentage, accumulated_commission, max_concurrent_clients,
+      service_modes, home_service_enabled, default_travel_fee, home_service_radius, home_buffer_minutes
+    } = req.body;
     try {
       await db.execute({
-        sql: "UPDATE professionals SET name = ?, role = ?, rating = ?, avatar_url = ?, commission_percentage = ?, accumulated_commission = COALESCE(?, accumulated_commission), max_concurrent_clients = ? WHERE id = ?",
+        sql: `UPDATE professionals SET 
+          name = ?, role = ?, rating = ?, avatar_url = ?, commission_percentage = ?, 
+          accumulated_commission = COALESCE(?, accumulated_commission), max_concurrent_clients = ?,
+          service_modes = COALESCE(?, service_modes), home_service_enabled = COALESCE(?, home_service_enabled),
+          default_travel_fee = COALESCE(?, default_travel_fee), home_service_radius = COALESCE(?, home_service_radius),
+          home_buffer_minutes = COALESCE(?, home_buffer_minutes)
+          WHERE id = ?`,
         args: [
           name, 
           role, 
@@ -2138,6 +2212,11 @@ async function startServer() {
           commission_percentage !== undefined ? Number(commission_percentage) : 0.0,
           accumulated_commission !== undefined ? Number(accumulated_commission) : null,
           max_concurrent_clients !== undefined ? Number(max_concurrent_clients) : 1,
+          service_modes || null,
+          home_service_enabled !== undefined ? (home_service_enabled ? 1 : 0) : null,
+          default_travel_fee !== undefined ? Number(default_travel_fee) : null,
+          home_service_radius || null,
+          home_buffer_minutes !== undefined ? Number(home_buffer_minutes) : null,
           req.params.id
         ]
       });
@@ -2424,7 +2503,7 @@ async function startServer() {
 
   // Available Slots calculation
   app.get("/api/portal/available-slots", async (req, res) => {
-    const { date, professional_id } = req.query;
+    const { date, professional_id, service_location } = req.query;
     if (!date) return res.status(400).json({ error: "Date is required" });
     try {
       const configRes = await db.execute("SELECT value FROM settings WHERE key = 'schedule_hours'");
@@ -2475,12 +2554,24 @@ async function startServer() {
       }
 
       let bookedTimes: string[] = [];
+      const isHomeService = service_location === 'home';
+
       if (professional_id && professional_id !== 'any') {
-        const capRes = await db.execute({
-          sql: "SELECT COALESCE(max_concurrent_clients, 1) as cap FROM professionals WHERE id = ?",
+        const profRes = await db.execute({
+          sql: "SELECT COALESCE(max_concurrent_clients, 1) as cap, COALESCE(service_modes, 'both') as service_modes, COALESCE(home_service_enabled, 1) as home_service_enabled FROM professionals WHERE id = ?",
           args: [Number(professional_id)]
         });
-        const cap = capRes.rows.length > 0 ? Number(capRes.rows[0].cap) : 1;
+
+        if (profRes.rows.length === 0) {
+          return res.json({ status: 'closed', slots: [] });
+        }
+
+        const profData = profRes.rows[0];
+        if (isHomeService && (profData.service_modes === 'clinic_only' || Number(profData.home_service_enabled) === 0)) {
+          return res.json({ status: 'closed', message: 'Este profissional atende exclusivamente no estabelecimento.', slots: [] });
+        }
+
+        const cap = Number(profData.cap) || 1;
 
         const bookedRes = await db.execute({
           sql: "SELECT time, COUNT(*) as count FROM appointments WHERE date = ? AND status != 'cancelled' AND status != 'Cancelled' AND professional_id = ? GROUP BY time",
@@ -2490,8 +2581,16 @@ async function startServer() {
           .filter((r: any) => Number(r.count) >= cap)
           .map((r: any) => r.time as string);
       } else {
-        const profsRes = await db.execute("SELECT id, COALESCE(max_concurrent_clients, 1) as cap FROM professionals");
+        let profsQuery = "SELECT id, COALESCE(max_concurrent_clients, 1) as cap, COALESCE(service_modes, 'both') as service_modes, COALESCE(home_service_enabled, 1) as home_service_enabled FROM professionals";
+        if (isHomeService) {
+          profsQuery += " WHERE service_modes != 'clinic_only' AND COALESCE(home_service_enabled, 1) = 1";
+        }
+        const profsRes = await db.execute(profsQuery);
         const profsList = profsRes.rows.map((p: any) => ({ id: Number(p.id), cap: Number(p.cap) }));
+
+        if (profsList.length === 0 && isHomeService) {
+          return res.json({ status: 'closed', message: 'Nenhum profissional atende a domicílio cadastrado.', slots: [] });
+        }
 
         if (profsList.length === 0) {
           const bookedRes = await db.execute({

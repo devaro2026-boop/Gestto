@@ -4,7 +4,8 @@ import {
   User, Phone, Mail, Calendar, Clock, Bell, LogOut, CheckCircle2, 
   MapPin, Clipboard, ShieldCheck, ArrowRight, Sparkles, Smile, Trash2,
   Star, Search, Scissors, Award, ChevronRight, ChevronLeft, Download,
-  Check, Share2, ExternalLink, MessageSquare, HelpCircle, Copy, AlertCircle
+  Check, Share2, ExternalLink, MessageSquare, HelpCircle, Copy, AlertCircle,
+  Home, Building2, Car, Navigation, Loader2
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -27,6 +28,11 @@ interface Professional {
   role: string;
   rating: number;
   avatar_url: string;
+  service_modes?: 'both' | 'clinic_only' | 'home_only';
+  home_service_enabled?: number;
+  default_travel_fee?: number;
+  home_service_radius?: string;
+  home_buffer_minutes?: number;
 }
 
 interface Review {
@@ -72,6 +78,20 @@ export default function ClientPortal() {
   const [selectedSlot, setSelectedSlot] = useState('');
   const [bookingNote, setBookingNote] = useState('');
 
+  // Location selection for appointment: 'clinic' (No Estabelecimento) | 'home' (A Domicílio / Na Residência)
+  const [serviceLocation, setServiceLocation] = useState<'clinic' | 'home'>('clinic');
+  const [clientAddress, setClientAddress] = useState({
+    cep: '',
+    street: '',
+    number: '',
+    complement: '',
+    neighborhood: '',
+    city: '',
+    reference: ''
+  });
+  const [loadingCep, setLoadingCep] = useState(false);
+  const [addressError, setAddressError] = useState('');
+
   // User input for leaving reviews
   const [userReview, setUserReview] = useState({ rating: 5, comment: '' });
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
@@ -82,8 +102,46 @@ export default function ClientPortal() {
     name: 'Gestto Estética & Beleza',
     address: 'Av. Principal de Estética & Beleza, 1200 - Centro',
     whatsapp: '11988887777',
-    phone: '(11) 3333-2222'
+    phone: '(11) 3333-2222',
+    travel_fee: 15.00,
+    home_service_enabled: true,
+    home_service_radius: 'Toda a cidade e região'
   });
+
+  // Effective travel fee and grand total calculation
+  const effectiveTravelFee = serviceLocation === 'home'
+    ? (selectedProfessional?.default_travel_fee !== undefined && selectedProfessional?.default_travel_fee !== null
+        ? Number(selectedProfessional.default_travel_fee)
+        : (storeInfo.travel_fee !== undefined ? Number(storeInfo.travel_fee) : 15.00))
+    : 0;
+
+  const handleCepLookup = async (cepInput: string) => {
+    const clean = cepInput.replace(/\D/g, '');
+    setClientAddress(prev => ({ ...prev, cep: cepInput }));
+    if (clean.length === 8) {
+      setLoadingCep(true);
+      setAddressError('');
+      try {
+        const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
+        const data = await res.json();
+        if (data && !data.erro) {
+          setClientAddress(prev => ({
+            ...prev,
+            cep: clean.replace(/(\d{5})(\d{3})/, '$1-$2'),
+            street: data.logradouro || prev.street,
+            neighborhood: data.bairro || prev.neighborhood,
+            city: data.localidade ? `${data.localidade} - ${data.uf}` : prev.city
+          }));
+        } else {
+          setAddressError('CEP não encontrado. Preencha o endereço manualmente.');
+        }
+      } catch (err) {
+        console.error('ViaCEP lookup error', err);
+      } finally {
+        setLoadingCep(false);
+      }
+    }
+  };
 
   // Portal data states
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -111,7 +169,10 @@ export default function ClientPortal() {
           name: data.name || 'Gestto Estética & Beleza',
           address: data.address || 'Av. Principal de Estética & Beleza, 1200 - Centro',
           whatsapp: data.whatsapp || '11988887777',
-          phone: data.phone || '(11) 3333-2222'
+          phone: data.phone || '(11) 3333-2222',
+          travel_fee: data.travel_fee !== undefined ? Number(data.travel_fee) : 15.00,
+          home_service_enabled: data.home_service_enabled !== undefined ? Boolean(data.home_service_enabled) : true,
+          home_service_radius: data.home_service_radius || 'Toda a cidade e região'
         });
       }
     } catch (e) {
@@ -192,7 +253,7 @@ export default function ClientPortal() {
       setAvailableSlots([]);
       setSelectedSlot('');
     }
-  }, [selectedDate, selectedProfessional]);
+  }, [selectedDate, selectedProfessional, serviceLocation]);
 
   const fetchClientData = async () => {
     if (!currentUser) return;
@@ -218,7 +279,7 @@ export default function ClientPortal() {
     setSelectedSlot('');
     try {
       const proId = selectedProfessional ? selectedProfessional.id : 'any';
-      const res = await fetch(`/api/portal/available-slots?date=${selectedDate}&professional_id=${proId}`, {
+      const res = await fetch(`/api/portal/available-slots?date=${selectedDate}&professional_id=${proId}&service_location=${serviceLocation}`, {
         headers: { 'x-store-slug': slug || 'principal' }
       });
       const data = await res.json();
@@ -313,6 +374,14 @@ export default function ClientPortal() {
       return;
     }
 
+    if (serviceLocation === 'home') {
+      if (!clientAddress.street || !clientAddress.number || !clientAddress.city) {
+        alert('Por favor, preencha o endereço completo (Rua, Número e Cidade) para o atendimento a domicílio.');
+        setBookingStep(1);
+        return;
+      }
+    }
+
     const descriptions = selectedServices.map(s => s.name).join(' + ');
     const payload = {
       clinic_id: 1,
@@ -322,7 +391,10 @@ export default function ClientPortal() {
       description: descriptions,
       status: 'Scheduled',
       professional_id: selectedProfessional ? selectedProfessional.id : null,
-      professional_name: selectedProfessional ? selectedProfessional.name : 'Qualquer Profissional'
+      professional_name: selectedProfessional ? selectedProfessional.name : 'Qualquer Profissional',
+      service_location: serviceLocation,
+      client_address: serviceLocation === 'home' ? clientAddress : null,
+      travel_fee: effectiveTravelFee
     };
 
     try {
@@ -440,6 +512,7 @@ export default function ClientPortal() {
 
   // Helper values calculations
   const totalAmount = selectedServices.reduce((sum, s) => sum + s.unit_price, 0);
+  const grandTotal = totalAmount + effectiveTravelFee;
   
   // Format dates for Horizontal Slider
   const getNext14Days = () => {
@@ -488,7 +561,15 @@ export default function ClientPortal() {
     const serviceNames = selectedServices.map(s => s.name).join(', ');
     const proName = selectedProfessional ? selectedProfessional.name : 'Qualquer Profissional';
     const [year, month, day] = selectedDate.split('-');
-    const text = `Olá! Gostaria de confirmar meu agendamento no ${storeInfo.name}:\n\n📅 *Data:* ${day}/${month}/${year} às ${selectedSlot}\n💇 *Serviço(s):* ${serviceNames}\n💈 *Profissional:* ${proName}\n📍 *Endereço:* ${storeInfo.address}\n\nAgendado de forma digital pelo Portal Gestto!`;
+
+    if (serviceLocation === 'home') {
+      const fullAddr = `${clientAddress.street}, ${clientAddress.number}${clientAddress.complement ? ` (${clientAddress.complement})` : ''} - ${clientAddress.neighborhood}, ${clientAddress.city} (CEP: ${clientAddress.cep || 'N/I'})`;
+      const mapsQuery = encodeURIComponent(`${clientAddress.street}, ${clientAddress.number}, ${clientAddress.neighborhood}, ${clientAddress.city}`);
+      const text = `Olá! Gostaria de confirmar meu agendamento a DOMICÍLIO com ${proName} (${storeInfo.name}):\n\n🏠 *Modalidade:* Atendimento em Minha Residência\n📍 *Endereço:* ${fullAddr}\n🧭 *Ponto de Ref:* ${clientAddress.reference || 'N/A'}\n🗺️ *Rota Maps:* https://www.google.com/maps/search/?api=1&query=${mapsQuery}\n📅 *Data:* ${day}/${month}/${year} às ${selectedSlot}\n💇 *Serviço(s):* ${serviceNames}\n🚗 *Taxa Deslocamento:* ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(effectiveTravelFee)}\n💰 *Valor Total:* ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(grandTotal)}\n\nAgendado pelo Portal de Clientes Gestto!`;
+      return `https://wa.me/55${storeInfo.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+    }
+
+    const text = `Olá! Gostaria de confirmar meu agendamento no ${storeInfo.name}:\n\n📅 *Data:* ${day}/${month}/${year} às ${selectedSlot}\n💇 *Serviço(s):* ${serviceNames}\n💈 *Profissional:* ${proName}\n📍 *Local:* No Salão (${storeInfo.address})\n💰 *Valor Total:* ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalAmount)}\n\nAgendado de forma digital pelo Portal Gestto!`;
     return `https://wa.me/55${storeInfo.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
   };
 
@@ -502,8 +583,16 @@ export default function ClientPortal() {
     const endHourStr = endHour.toString().padStart(2, '0');
     const endMinutesStr = selectedSlot.split(':')[1];
     const endDateTime = `${selectedDate.replace(/-/g, '')}T${endHourStr}${endMinutesStr}00`;
-    const details = `Profissional: ${proName}\nLocal: ${storeInfo.address}\nServiços: ${serviceNames}`;
-    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${storeInfo.name} - Agendamento`)}&dates=${startDateTime}/${endDateTime}&details=${encodeURIComponent(details)}&location=${encodeURIComponent(storeInfo.address)}`;
+
+    const loc = serviceLocation === 'home'
+      ? `${clientAddress.street}, ${clientAddress.number} - ${clientAddress.neighborhood}, ${clientAddress.city}`
+      : storeInfo.address;
+
+    const details = serviceLocation === 'home'
+      ? `Atendimento a Domicílio (Residência)\nProfissional: ${proName}\nEndereço: ${loc}\nRef: ${clientAddress.reference || 'N/A'}\nServiços: ${serviceNames}\nTaxa deslocamento: R$ ${effectiveTravelFee.toFixed(2)}`
+      : `Profissional: ${proName}\nLocal: ${storeInfo.address}\nServiços: ${serviceNames}`;
+
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${storeInfo.name} - Agendamento`)}&dates=${startDateTime}/${endDateTime}&details=${encodeURIComponent(details)}&location=${encodeURIComponent(loc)}`;
   };
 
   // Print voucher function
@@ -990,6 +1079,204 @@ export default function ClientPortal() {
               {/* STEP 1: Services Catalog */}
               {bookingStep === 1 && (
                 <div className="space-y-6">
+
+                  {/* Modality Selector: In-Salon vs At-Home */}
+                  <div className="bg-white border border-gray-200 rounded-3xl p-5 md:p-6 shadow-xs space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-[#a38e74]">Modalidade de Atendimento</span>
+                        <h3 className="text-base font-extrabold text-gray-900 mt-0.5">Onde você prefere ser atendido?</h3>
+                      </div>
+                      <span className="text-xs text-gray-500 font-semibold">
+                        {serviceLocation === 'home' ? '🏠 Profissional vai até você' : '🏢 Você vai até o local'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {/* Option 1: At Salon / Clinic */}
+                      <div
+                        onClick={() => setServiceLocation('clinic')}
+                        className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start space-x-3.5 relative ${
+                          serviceLocation === 'clinic'
+                            ? 'border-[#a38e74] bg-[#fbf9f5] ring-2 ring-[#a38e74]/10 shadow-xs'
+                            : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          serviceLocation === 'clinic' ? 'bg-[#a38e74] text-white' : 'bg-gray-100 text-gray-500'
+                        }`}>
+                          <Building2 className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1 text-left space-y-1">
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-extrabold text-sm text-gray-900">No Estabelecimento / Salão</h4>
+                            <span className="text-[10px] bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full">Sem Taxa</span>
+                          </div>
+                          <p className="text-xs text-gray-500 leading-relaxed font-medium">
+                            Atendimento presencial com estrutura completa em: <strong className="text-gray-700">{storeInfo.address}</strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Option 2: At Home / Residence */}
+                      <div
+                        onClick={() => setServiceLocation('home')}
+                        className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start space-x-3.5 relative ${
+                          serviceLocation === 'home'
+                            ? 'border-amber-600 bg-amber-50/50 ring-2 ring-amber-500/10 shadow-xs'
+                            : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          serviceLocation === 'home' ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-500'
+                        }`}>
+                          <Home className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1 text-left space-y-1">
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-extrabold text-sm text-gray-900 flex items-center gap-1.5">
+                              <span>A Domicílio (Em Minha Residência)</span>
+                              <span className="text-[10px] bg-amber-100 text-amber-900 font-extrabold px-2 py-0.5 rounded-full">VIP Delivery</span>
+                            </h4>
+                          </div>
+                          <p className="text-xs text-gray-500 leading-relaxed font-medium">
+                            O profissional liberal vai até sua casa com kit esterilizado e equipamentos (manicure, estética, etc.).
+                          </p>
+                          <div className="flex items-center gap-2 pt-1 text-[11px] text-amber-800 font-bold">
+                            <Car className="w-3.5 h-3.5" />
+                            <span>Taxa de deslocamento: {effectiveTravelFee > 0 ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(effectiveTravelFee) : 'Inclusa'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Residential Address Form when Home Service is chosen */}
+                    {serviceLocation === 'home' && (
+                      <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-5 space-y-4 text-left">
+                        <div className="flex items-start justify-between gap-2 border-b border-amber-200/60 pb-3">
+                          <div className="flex items-center space-x-2">
+                            <MapPin className="w-5 h-5 text-amber-700 shrink-0" />
+                            <div>
+                              <h4 className="text-xs font-black uppercase tracking-wider text-amber-950">Endereço para Atendimento a Domicílio</h4>
+                              <p className="text-[11px] text-amber-800 font-medium">Informe onde o profissional deve comparecer no dia do agendamento.</p>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2.5 py-1 rounded-full">
+                            Kit Higienizado & Autoclave
+                          </span>
+                        </div>
+
+                        {addressError && (
+                          <div className="bg-red-50 border border-red-200 p-2.5 rounded-xl text-xs text-red-600 font-semibold flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 shrink-0" />
+                            <span>{addressError}</span>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">
+                          {/* CEP with auto-complete */}
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">CEP</label>
+                            <div className="relative flex items-center">
+                              <input
+                                type="text"
+                                placeholder="00000-000"
+                                maxLength={9}
+                                className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-bold text-gray-800"
+                                value={clientAddress.cep}
+                                onChange={e => handleCepLookup(e.target.value)}
+                              />
+                              {loadingCep && (
+                                <Loader2 className="w-4 h-4 text-amber-600 animate-spin absolute right-3" />
+                              )}
+                            </div>
+                            <span className="text-[9px] text-gray-500 font-medium">Digite o CEP para buscar rua e bairro</span>
+                          </div>
+
+                          {/* Rua */}
+                          <div className="sm:col-span-3">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">Logradouro / Rua</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Ex: Av. Paulista, Rua das Flores"
+                              className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-medium text-gray-800"
+                              value={clientAddress.street}
+                              onChange={e => {
+                                setClientAddress({ ...clientAddress, street: e.target.value });
+                                setAddressError('');
+                              }}
+                            />
+                          </div>
+
+                          {/* Número */}
+                          <div className="sm:col-span-1">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">Número</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="123"
+                              className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-bold text-gray-800"
+                              value={clientAddress.number}
+                              onChange={e => {
+                                setClientAddress({ ...clientAddress, number: e.target.value });
+                                setAddressError('');
+                              }}
+                            />
+                          </div>
+
+                          {/* Complemento */}
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">Complemento (Opcional)</label>
+                            <input
+                              type="text"
+                              placeholder="Apto 42, Bloco B, Casa 2"
+                              className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-medium text-gray-800"
+                              value={clientAddress.complement}
+                              onChange={e => setClientAddress({ ...clientAddress, complement: e.target.value })}
+                            />
+                          </div>
+
+                          {/* Bairro */}
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">Bairro</label>
+                            <input
+                              type="text"
+                              placeholder="Centro, Jardim América"
+                              className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-medium text-gray-800"
+                              value={clientAddress.neighborhood}
+                              onChange={e => setClientAddress({ ...clientAddress, neighborhood: e.target.value })}
+                            />
+                          </div>
+
+                          {/* Cidade */}
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">Cidade / UF</label>
+                            <input
+                              type="text"
+                              placeholder="São Paulo - SP"
+                              className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-medium text-gray-800"
+                              value={clientAddress.city}
+                              onChange={e => setClientAddress({ ...clientAddress, city: e.target.value })}
+                            />
+                          </div>
+
+                          {/* Ponto de Referência */}
+                          <div className="sm:col-span-6">
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-700 mb-1">Ponto de Referência / Instruções de Acesso</label>
+                            <input
+                              type="text"
+                              placeholder="Ex: Próximo à padaria, interfone 201, portaria 24 horas, avisar na entrada..."
+                              className="w-full text-xs px-3 py-2.5 bg-white border border-gray-300 rounded-xl focus:border-amber-600 outline-none font-medium text-gray-800"
+                              value={clientAddress.reference}
+                              onChange={e => setClientAddress({ ...clientAddress, reference: e.target.value })}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Search and Category Filters */}
                   <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch">
                     <div className="relative flex items-center flex-1">
@@ -1034,7 +1321,18 @@ export default function ClientPortal() {
                           )}
                           
                           <div className="flex-1 space-y-1 text-left pr-4">
-                            <span className="text-[9px] uppercase font-bold tracking-wider text-[#a38e74] bg-[#fbf9f5] border border-[#ebdcd0]/60 px-2 py-0.5 rounded-md">{srv.unit_type || 'Geral'}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[9px] uppercase font-bold tracking-wider text-[#a38e74] bg-[#fbf9f5] border border-[#ebdcd0]/60 px-2 py-0.5 rounded-md">{srv.unit_type || 'Geral'}</span>
+                              {srv.service_location === 'home_only' ? (
+                                <span className="text-[9px] uppercase font-bold tracking-wider text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                  <Home className="w-2.5 h-2.5" /> A Domicílio
+                                </span>
+                              ) : srv.service_location === 'both' ? (
+                                <span className="text-[9px] uppercase font-bold tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                  Salão & Domicílio
+                                </span>
+                              ) : null}
+                            </div>
                             <h4 className="font-bold text-gray-900 text-sm pt-1 line-clamp-1 group-hover:text-[#a38e74] transition-colors">{srv.name}</h4>
                             <p className="text-xs text-gray-500 font-medium line-clamp-2 leading-relaxed">{srv.description || 'Profissionalismo, atenção e técnicas premium aplicadas neste atendimento exclusivo.'}</p>
                           </div>
@@ -1066,13 +1364,31 @@ export default function ClientPortal() {
                       className="fixed bottom-4 left-4 right-4 md:left-1/2 md:right-auto md:transform md:-translate-x-1/2 md:w-full md:max-w-xl bg-gray-950 text-white rounded-3xl p-4 flex items-center justify-between shadow-2xl z-40 border border-white/10"
                     >
                       <div className="text-left">
-                        <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Serviços selecionados ({selectedServices.length})</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                            {selectedServices.length} {selectedServices.length === 1 ? 'Serviço' : 'Serviços'}
+                          </p>
+                          {serviceLocation === 'home' && (
+                            <span className="text-[9px] bg-amber-500/20 text-amber-300 font-bold px-1.5 py-0.5 rounded">
+                              + Taxa Visita: {effectiveTravelFee > 0 ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(effectiveTravelFee) : 'Grátis'}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-lg font-black mt-0.5">
-                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalAmount)}
+                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(grandTotal)}
                         </p>
                       </div>
                       <button
-                        onClick={() => setBookingStep(2)}
+                        onClick={() => {
+                          if (serviceLocation === 'home') {
+                            if (!clientAddress.street || !clientAddress.number || !clientAddress.city) {
+                              setAddressError('Por favor, informe seu endereço (Rua, Número e Cidade) para atendimento a domicílio.');
+                              window.scrollTo({ top: 300, behavior: 'smooth' });
+                              return;
+                            }
+                          }
+                          setBookingStep(2);
+                        }}
                         className="bg-[#a38e74] hover:bg-[#8f7b62] text-white px-6 py-3 rounded-2xl font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <span>Avançar</span>
@@ -1120,6 +1436,17 @@ export default function ClientPortal() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {(() => {
                       const eligibleProfessionals = professionals.filter(prof => {
+                        // Modality compatibility
+                        if (serviceLocation === 'home') {
+                          if (prof.service_modes === 'clinic_only' || prof.home_service_enabled === 0) {
+                            return false;
+                          }
+                        } else if (serviceLocation === 'clinic') {
+                          if (prof.service_modes === 'home_only') {
+                            return false;
+                          }
+                        }
+
                         if (selectedServices.length === 0) return true;
                         return selectedServices.every(service => {
                           const idsStr = service.professional_ids;
@@ -1137,7 +1464,9 @@ export default function ClientPortal() {
                       if (eligibleProfessionals.length === 0) {
                         return (
                           <div className="col-span-2 text-center py-8 text-sm text-gray-500 italic bg-gray-50/50 rounded-2xl border border-dashed border-gray-100">
-                            Nenhum especialista disponível para os serviços selecionados.
+                            {serviceLocation === 'home'
+                              ? 'Nenhum especialista atende a domicílio para os serviços selecionados.'
+                              : 'Nenhum especialista disponível para os serviços selecionados.'}
                           </div>
                         );
                       }
@@ -1148,7 +1477,7 @@ export default function ClientPortal() {
                           <div
                             key={prof.id}
                             onClick={() => { setSelectedProfessional(prof); setBookingStep(3); }}
-                            className={`bg-white p-5 rounded-3xl border transition-all cursor-pointer flex items-center justify-between gap-4 shadow-xs relative ${isSelected ? 'border-[#a38e74] ring-2 ring-[#a38e74]/10' : 'border-gray-200 hover:border-gray-300'}`}
+                            className={`bg-white p-5 rounded-3xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs relative ${isSelected ? 'border-[#a38e74] ring-2 ring-[#a38e74]/10' : 'border-gray-200 hover:border-gray-300'}`}
                           >
                             <div className="flex items-center space-x-3.5 text-left">
                               {prof.avatar_url ? (
@@ -1163,17 +1492,37 @@ export default function ClientPortal() {
                                   {prof.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
                                 </div>
                               )}
-                              <div className="space-y-0.5">
+                              <div className="space-y-1">
                                 <h4 className="font-bold text-gray-900 text-xs sm:text-sm">{prof.name}</h4>
                                 <p className="text-[10px] sm:text-xs text-[#a38e74] font-bold uppercase tracking-wider">{prof.role}</p>
-                                <div className="flex items-center gap-1 pt-0.5">
+                                <div className="flex items-center gap-1">
                                   <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
                                   <span className="text-[10px] font-bold text-gray-600">{prof.rating.toFixed(1)}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                  {prof.service_modes === 'home_only' ? (
+                                    <span className="text-[9px] bg-amber-100 text-amber-900 font-extrabold px-1.5 py-0.5 rounded flex items-center gap-1">
+                                      <Home className="w-2.5 h-2.5" /> Somente Domicílio
+                                    </span>
+                                  ) : prof.home_service_enabled !== 0 && prof.service_modes !== 'clinic_only' ? (
+                                    <span className="text-[9px] bg-emerald-50 text-emerald-800 font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
+                                      <Home className="w-2.5 h-2.5" /> Atende a Domicílio
+                                    </span>
+                                  ) : (
+                                    <span className="text-[9px] bg-gray-100 text-gray-600 font-bold px-1.5 py-0.5 rounded flex items-center gap-1">
+                                      <Building2 className="w-2.5 h-2.5" /> Somente no Salão
+                                    </span>
+                                  )}
+                                  {serviceLocation === 'home' && prof.default_travel_fee !== undefined && prof.default_travel_fee !== null && Number(prof.default_travel_fee) > 0 && (
+                                    <span className="text-[9px] bg-amber-50 text-amber-800 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                      <Car className="w-2.5 h-2.5" /> Taxa: R$ {Number(prof.default_travel_fee).toFixed(2)}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
                             
-                            <button className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${isSelected ? 'bg-[#a38e74] text-white' : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200'}`}>
+                            <button className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0 self-end sm:self-center ${isSelected ? 'bg-[#a38e74] text-white' : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200'}`}>
                               {isSelected ? 'Selecionado' : 'Escolher'}
                             </button>
                           </div>
@@ -1328,13 +1677,77 @@ export default function ClientPortal() {
                           ))}
                         </div>
                         
-                        <div className="border-t border-gray-100 pt-4 flex items-center justify-between">
-                          <span className="font-black text-xs text-gray-500 uppercase tracking-wider">Total</span>
-                          <span className="font-black text-lg text-gray-950">
-                            {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalAmount)}
-                          </span>
+                        <div className="border-t border-gray-100 pt-4 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs text-gray-500 font-semibold">
+                            <span>Subtotal dos Serviços</span>
+                            <span>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalAmount)}</span>
+                          </div>
+                          {serviceLocation === 'home' && (
+                            <div className="flex items-center justify-between text-xs text-amber-800 font-bold">
+                              <span className="flex items-center gap-1.5">
+                                <Car className="w-3.5 h-3.5" />
+                                Taxa de Deslocamento
+                              </span>
+                              <span>
+                                {effectiveTravelFee > 0
+                                  ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(effectiveTravelFee)
+                                  : 'Inclusa (Grátis)'}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                            <span className="font-black text-xs text-gray-700 uppercase tracking-wider">Total Geral</span>
+                            <span className="font-black text-xl text-gray-950">
+                              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(grandTotal)}
+                            </span>
+                          </div>
                         </div>
                       </div>
+
+                      {/* Modality & Location Address Summary Card */}
+                      {serviceLocation === 'home' ? (
+                        <div className="bg-amber-50/70 border border-amber-200 rounded-3xl p-5 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-amber-950 flex items-center gap-1.5">
+                              <Home className="w-4 h-4 text-amber-700" />
+                              Atendimento a Domicílio (Residencial)
+                            </span>
+                            <span className="text-[10px] font-bold bg-amber-200 text-amber-950 px-2.5 py-0.5 rounded-full">
+                              Visita no seu endereço
+                            </span>
+                          </div>
+                          <div className="text-xs space-y-0.5">
+                            <p className="font-bold text-gray-900">
+                              {clientAddress.street}, {clientAddress.number}
+                              {clientAddress.complement ? ` (${clientAddress.complement})` : ''}
+                            </p>
+                            <p className="text-gray-600">
+                              {clientAddress.neighborhood}, {clientAddress.city} {clientAddress.cep ? `• CEP: ${clientAddress.cep}` : ''}
+                            </p>
+                            {clientAddress.reference && (
+                              <p className="text-[11px] text-amber-900 bg-amber-100/70 p-2 rounded-xl mt-2 font-medium">
+                                🧭 <strong>Referência:</strong> {clientAddress.reference}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="bg-gray-50 border border-gray-200 rounded-3xl p-5 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
+                              <Building2 className="w-4 h-4 text-[#a38e74]" />
+                              No Estabelecimento / Salão
+                            </span>
+                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                              Sem Taxa de Deslocamento
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold text-gray-600 flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                            {storeInfo.address}
+                          </p>
+                        </div>
+                      )}
 
                       {/* Specialist and Date */}
                       <div className="bg-white p-6 rounded-3xl border border-gray-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1459,6 +1872,60 @@ export default function ClientPortal() {
                         </p>
                       </div>
 
+                      {/* Modality in Voucher */}
+                      <div className="p-3.5 rounded-2xl border space-y-2 bg-gray-50/80 border-gray-200">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Modalidade do Serviço</span>
+                          {serviceLocation === 'home' ? (
+                            <span className="text-[9px] font-extrabold uppercase bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <Home className="w-2.5 h-2.5" /> A Domicílio (Residência)
+                            </span>
+                          ) : (
+                            <span className="text-[9px] font-extrabold uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <Building2 className="w-2.5 h-2.5" /> No Estabelecimento
+                            </span>
+                          )}
+                        </div>
+
+                        {serviceLocation === 'home' ? (
+                          <div className="space-y-1 text-xs">
+                            <p className="font-bold text-gray-900">
+                              {clientAddress.street}, {clientAddress.number}{clientAddress.complement ? ` (${clientAddress.complement})` : ''} - {clientAddress.neighborhood}, {clientAddress.city}
+                            </p>
+                            {clientAddress.reference && (
+                              <p className="text-[11px] text-gray-500 font-medium">🧭 Ref: {clientAddress.reference}</p>
+                            )}
+                            <div className="pt-2 flex items-center justify-between text-xs font-bold border-t border-gray-200/60">
+                              <span className="text-gray-500">Valor Total c/ Deslocamento:</span>
+                              <span className="text-gray-950 font-black">
+                                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(grandTotal)}
+                              </span>
+                            </div>
+                            <div className="pt-1">
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${clientAddress.street}, ${clientAddress.number}, ${clientAddress.neighborhood}, ${clientAddress.city}`)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800"
+                              >
+                                <MapPin className="w-3.5 h-3.5" />
+                                <span>Ver Localização no Google Maps</span>
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-1 text-xs">
+                            <p className="font-semibold text-gray-700">{storeInfo.address}</p>
+                            <div className="pt-1 flex items-center justify-between text-xs font-bold border-t border-gray-200/60">
+                              <span className="text-gray-500">Valor Total:</span>
+                              <span className="text-gray-950 font-black">
+                                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalAmount)}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
                       {/* Barcode lookalike */}
                       <div className="pt-4 border-t border-dashed border-gray-200 text-center space-y-2">
                         <div className="h-10 bg-gradient-to-r from-gray-950 via-gray-400 to-gray-950 mx-auto w-4/5 opacity-20"></div>
@@ -1566,6 +2033,15 @@ export default function ClientPortal() {
                                 Próximo
                               </span>
                             )}
+                            {appt.service_location === 'home' ? (
+                              <span className="bg-amber-100 text-amber-900 text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md flex items-center gap-1">
+                                <Home className="w-2.5 h-2.5" /> A Domicílio
+                              </span>
+                            ) : (
+                              <span className="bg-gray-100 text-gray-700 text-[8px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md flex items-center gap-1">
+                                <Building2 className="w-2.5 h-2.5" /> No Estabelecimento
+                              </span>
+                            )}
                           </div>
                           
                           <h4 className="text-sm font-extrabold text-gray-900 leading-snug">{appt.description}</h4>
@@ -1573,7 +2049,39 @@ export default function ClientPortal() {
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
                             <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5 text-gray-400 shrink-0" /> {day}/{month}/{year}</span>
                             <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-gray-400 shrink-0" /> {appt.time}</span>
+                            {appt.professional_name && (
+                              <span className="flex items-center gap-1 font-semibold text-gray-700"><User className="w-3.5 h-3.5 text-gray-400 shrink-0" /> {appt.professional_name}</span>
+                            )}
                           </div>
+
+                          {appt.service_location === 'home' && appt.client_address && (() => {
+                            let addr: any = appt.client_address;
+                            if (typeof addr === 'string') {
+                              try { addr = JSON.parse(addr); } catch (e) { /* ignore */ }
+                            }
+                            const isObj = typeof addr === 'object' && addr !== null;
+                            const addrObj = isObj ? (addr as Record<string, any>) : null;
+                            const addrStr = addrObj
+                              ? `${addrObj.street || ''}, ${addrObj.number || ''}${addrObj.complement ? ` (${addrObj.complement})` : ''} - ${addrObj.neighborhood || ''}, ${addrObj.city || ''}`
+                              : String(addr);
+                            return (
+                              <div className="bg-amber-50/70 border border-amber-200/60 p-2.5 rounded-xl text-xs space-y-1 mt-2">
+                                <p className="font-bold text-amber-950 flex items-center gap-1">
+                                  <MapPin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  <span>{addrStr}</span>
+                                </p>
+                                {addrObj && addrObj.reference && (
+                                  <p className="text-[11px] text-amber-800 font-medium">🧭 Ref: {addrObj.reference}</p>
+                                )}
+                                {appt.travel_fee !== undefined && appt.travel_fee !== null && Number(appt.travel_fee) > 0 && (
+                                  <p className="text-[11px] text-amber-900 font-bold flex items-center gap-1">
+                                    <Car className="w-3 h-3" />
+                                    <span>Taxa de deslocamento: R$ {Number(appt.travel_fee).toFixed(2)}</span>
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* WhatsApp support CTA */}

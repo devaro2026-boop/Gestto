@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Appointment } from '../types';
 import { format, parseISO } from 'date-fns';
-import { Calendar as CalendarIcon, Clock, User, Phone, CheckCircle, XCircle, Settings, Save, Check, Trash2, History, Copy, Download, Printer, ExternalLink, Globe, QrCode, DollarSign } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, User, Phone, CheckCircle, XCircle, Settings, Save, Check, Trash2, History, Copy, Download, Printer, ExternalLink, Globe, QrCode, DollarSign, Home, Building2, MapPin, Navigation, Car } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
 import { getActiveStoreSlug } from '../utils/multiStore';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -9,6 +9,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 export default function Dashboard() {
   const { isInstallable, promptInstall } = usePWAInstall();
   const [appointmentFilter, setAppointmentFilter] = useState<'today' | 'future' | 'all'>('today');
+  const [modalityFilter, setModalityFilter] = useState<'all' | 'clinic' | 'home'>('all');
   const [rawAppointments, setRawAppointments] = useState<Appointment[]>([]);
 
   const today = new Date();
@@ -19,11 +20,19 @@ export default function Dashboard() {
 
   const appointments = rawAppointments.filter((apt: Appointment) => {
     if (appointmentFilter === 'today') {
-      return apt.date === todayStr;
+      if (apt.date !== todayStr) return false;
     } else if (appointmentFilter === 'future') {
-      return apt.date > todayStr;
+      if (apt.date <= todayStr) return false;
     }
-    return true; // all
+
+    if (modalityFilter === 'clinic' && apt.service_location === 'home') {
+      return false;
+    }
+    if (modalityFilter === 'home' && apt.service_location !== 'home') {
+      return false;
+    }
+
+    return true;
   }).sort((a, b) => {
     if (a.date !== b.date) return a.date.localeCompare(b.date);
     return a.time.localeCompare(b.time);
@@ -50,6 +59,9 @@ export default function Dashboard() {
   const [storeAddress, setStoreAddress] = useState('Av. Principal de Estética & Beleza, 1200 - Centro');
   const [storeWhatsApp, setStoreWhatsApp] = useState('11988887777');
   const [storePhone, setStorePhone] = useState('(11) 3333-2222');
+  const [storeTravelFee, setStoreTravelFee] = useState<number>(15.00);
+  const [storeHomeEnabled, setStoreHomeEnabled] = useState<boolean>(true);
+  const [storeHomeRadius, setStoreHomeRadius] = useState<string>('Toda a cidade e região');
   const [storeSaveSuccess, setStoreSaveSuccess] = useState(false);
 
   // Data Cleanup Settings State
@@ -244,6 +256,9 @@ export default function Dashboard() {
         setStoreAddress(storeData.address || 'Av. Principal de Estética & Beleza, 1200 - Centro');
         setStoreWhatsApp(storeData.whatsapp || '11988887777');
         setStorePhone(storeData.phone || '(11) 3333-2222');
+        if (storeData.travel_fee !== undefined) setStoreTravelFee(Number(storeData.travel_fee));
+        if (storeData.home_service_enabled !== undefined) setStoreHomeEnabled(storeData.home_service_enabled === 1 || storeData.home_service_enabled === true);
+        if (storeData.home_service_radius !== undefined) setStoreHomeRadius(storeData.home_service_radius);
       }
 
       // Fetch cleanup settings
@@ -349,7 +364,10 @@ export default function Dashboard() {
           name: storeName,
           address: storeAddress,
           whatsapp: storeWhatsApp,
-          phone: storePhone
+          phone: storePhone,
+          travel_fee: Number(storeTravelFee),
+          home_service_enabled: storeHomeEnabled ? 1 : 0,
+          home_service_radius: storeHomeRadius
         })
       });
       if (res.ok) {
@@ -459,12 +477,30 @@ export default function Dashboard() {
     setFlexibleDays(updatedFlexible);
   };
 
-  const getWhatsAppLink = (phone: string, name: string, time: string) => {
+  const getWhatsAppLink = (phone: string, name: string, time: string, apt?: Appointment) => {
     // Acrescentar +55 se não tiver
     let formattedPhone = phone.replace(/\D/g, '');
     if (formattedPhone.length === 10 || formattedPhone.length === 11) {
       formattedPhone = '55' + formattedPhone;
     }
+    
+    if (apt?.service_location === 'home') {
+      let addr: any = apt.client_address;
+      if (typeof addr === 'string') {
+        try { addr = JSON.parse(addr); } catch (e) { /* ignore */ }
+      }
+      const isObj = typeof addr === 'object' && addr !== null;
+      const addrObj = isObj ? (addr as Record<string, any>) : null;
+      const addrStr = addrObj
+        ? `${addrObj.street || ''}, ${addrObj.number || ''}${addrObj.complement ? ` (${addrObj.complement})` : ''} - ${addrObj.neighborhood || ''}, ${addrObj.city || ''}`
+        : (addr ? String(addr) : 'Endereço residencial');
+      const refStr = addrObj && addrObj.reference ? `\n🧭 *Ponto de Ref:* ${addrObj.reference}` : '';
+      const feeStr = apt.travel_fee ? `\n🚗 *Taxa de Deslocamento:* R$ ${Number(apt.travel_fee).toFixed(2)}` : '';
+      const mapsQuery = encodeURIComponent(addrStr);
+      const msg = `Olá ${name}! Confirmando seu atendimento a DOMICÍLIO hoje às ${time}.\n\n🏠 *Modalidade:* Atendimento em Residência\n📍 *Endereço:* ${addrStr}${refStr}${feeStr}\n🗺️ *Rota GPS:* https://www.google.com/maps/search/?api=1&query=${mapsQuery}\n\nO especialista comparecerá com todo o material higienizado e esterilizado. Até breve!`;
+      return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(msg)}`;
+    }
+
     const msg = encodeURIComponent(`Olá ${name}, confirmando seu agendamento hoje às ${time}.`);
     return `https://wa.me/${formattedPhone}?text=${msg}`;
   };
@@ -518,7 +554,7 @@ export default function Dashboard() {
         )}
       </div>
 
-      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h2 className="text-2xl md:text-3xl font-bold text-gray-900">
             {appointmentFilter === 'today' ? 'Agenda de Hoje' : appointmentFilter === 'future' ? 'Agendamentos Futuros' : 'Todos os Agendamentos'}
@@ -526,6 +562,31 @@ export default function Dashboard() {
           <p className="text-sm md:text-base text-gray-500 mt-1">{format(new Date(), 'dd/MM/yyyy')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {/* Modality Filter */}
+          <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 shadow-sm">
+            <button
+              onClick={() => setModalityFilter('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${modalityFilter === 'all' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              Todos Locais
+            </button>
+            <button
+              onClick={() => setModalityFilter('clinic')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${modalityFilter === 'clinic' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              <Building2 className="w-3 h-3" />
+              <span>Salão</span>
+            </button>
+            <button
+              onClick={() => setModalityFilter('home')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${modalityFilter === 'home' ? 'bg-white text-amber-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              <Home className="w-3 h-3" />
+              <span>A Domicílio</span>
+            </button>
+          </div>
+
+          {/* Time Filter */}
           <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 shadow-sm">
             <button 
               onClick={() => setAppointmentFilter('today')} 
@@ -558,16 +619,29 @@ export default function Dashboard() {
         ) : (
           <ul className="divide-y divide-gray-50">
             {appointments.map((apt) => (
-              <li key={apt.id} className="p-4 md:p-6 hover:bg-gray-50/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center space-x-4 md:space-x-6">
-                  <div className="shrink-0 flex flex-col items-center justify-center bg-blue-50 text-blue-700 rounded-xl w-14 h-14 md:w-16 md:h-16 font-semibold border border-blue-100 shadow-sm">
+              <li key={apt.id} className="p-4 md:p-6 hover:bg-gray-50/50 transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="flex items-start space-x-4 md:space-x-6 flex-1">
+                  <div className="shrink-0 flex flex-col items-center justify-center bg-blue-50 text-blue-700 rounded-xl w-14 h-14 md:w-16 md:h-16 font-semibold border border-blue-100 shadow-sm mt-0.5">
                     <span className="text-lg md:text-xl leading-none font-bold">{apt.time.split(':')[0]}</span>
                     <span className="text-[10px] md:text-xs opacity-80 leading-none mt-1">{apt.time.split(':')[1]}</span>
                   </div>
-                  <div className="text-left">
-                    <h4 className="text-base md:text-lg font-bold text-gray-900 flex items-center gap-2">
-                      {apt.patient_name}
-                    </h4>
+                  <div className="text-left flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-base md:text-lg font-bold text-gray-900">
+                        {apt.patient_name}
+                      </h4>
+                      {apt.service_location === 'home' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] md:text-xs bg-amber-100 text-amber-900 border border-amber-200 px-2.5 py-0.5 rounded-full font-black">
+                          <Home className="w-3 h-3" />
+                          A Domicílio
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] md:text-xs bg-gray-100 text-gray-700 border border-gray-200 px-2.5 py-0.5 rounded-full font-bold">
+                          <Building2 className="w-3 h-3" />
+                          No Salão
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs md:text-sm text-gray-500 mt-0.5 md:mt-1">{apt.description}</p>
                     <div className="flex flex-wrap items-center gap-2 mt-2">
                       {appointmentFilter !== 'today' && (
@@ -590,16 +664,62 @@ export default function Dashboard() {
                         </span>
                       )}
                     </div>
+
+                    {/* Home Service Details Box with Route to Maps/Waze */}
+                    {apt.service_location === 'home' && (() => {
+                      let addr: any = apt.client_address;
+                      if (typeof addr === 'string') {
+                        try { addr = JSON.parse(addr); } catch (e) { /* ignore */ }
+                      }
+                      const isObj = typeof addr === 'object' && addr !== null;
+                      const addrObj = isObj ? (addr as Record<string, any>) : null;
+                      const addrStr = addrObj
+                        ? `${addrObj.street || ''}, ${addrObj.number || ''}${addrObj.complement ? ` (${addrObj.complement})` : ''} - ${addrObj.neighborhood || ''}, ${addrObj.city || ''}`
+                        : (addr ? String(addr) : 'Endereço residencial');
+                      const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addrStr)}`;
+
+                      return (
+                        <div className="mt-3 p-3.5 bg-amber-50/80 border border-amber-200/80 rounded-2xl text-left space-y-2 text-xs">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <span className="font-bold text-amber-950 flex items-start gap-1.5">
+                              <MapPin className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                              <span>{addrStr}</span>
+                            </span>
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-xl transition-colors shadow-xs shrink-0"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>Abrir no Maps / Waze</span>
+                            </a>
+                          </div>
+                          {addrObj && addrObj.reference && (
+                            <p className="text-[11px] text-amber-900 bg-amber-100/60 p-2 rounded-xl font-medium">
+                              🧭 <strong>Ponto de Ref:</strong> {addrObj.reference}
+                            </p>
+                          )}
+                          {apt.travel_fee !== undefined && apt.travel_fee !== null && Number(apt.travel_fee) > 0 && (
+                            <p className="text-[11px] text-amber-900 font-bold flex items-center gap-1">
+                              <Car className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Taxa de deslocamento do atendimento: R$ {Number(apt.travel_fee).toFixed(2)}</span>
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                   </div>
                 </div>
                 
-                <div className="flex items-center space-x-2 md:space-x-3 self-end sm:self-auto">
+                <div className="flex items-center space-x-2 md:space-x-3 self-end sm:self-auto shrink-0 mt-2 sm:mt-0">
                     <a
-                      href={getWhatsAppLink(apt.patient_phone || '', apt.patient_name, apt.time)}
+                      href={getWhatsAppLink(apt.patient_phone || '', apt.patient_name, apt.time, apt)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-2 text-green-600 bg-green-50 rounded-full hover:bg-green-100 transition-colors border border-green-100"
-                      title="Enviar WhatsApp"
+                      title="Enviar WhatsApp com Detalhes"
                     >
                       <Phone className="w-4 h-4 md:w-5 md:h-5" />
                     </a>
@@ -950,6 +1070,70 @@ export default function Dashboard() {
                 onChange={e => setStorePhone(e.target.value)}
               />
             </div>
+          </div>
+
+          {/* Atendimento a Domicílio & Profissional Liberal Settings */}
+          <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-600 flex items-center justify-center text-white">
+                  <Home className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-950">Atendimento a Domicílio (Profissional Liberal / Home Care)</h4>
+                  <p className="text-[11px] text-amber-800 font-medium">Configure se sua loja/clínica oferece visitas na residência do cliente (manicure, estética, etc.).</p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  checked={storeHomeEnabled}
+                  onChange={e => setStoreHomeEnabled(e.target.checked)}
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600"></div>
+              </label>
+            </div>
+
+            {storeHomeEnabled && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-amber-200/60">
+                <div>
+                  <label className="block text-[10px] font-bold text-amber-950 uppercase tracking-wider mb-1.5">
+                    Taxa Padrão de Deslocamento (R$)
+                  </label>
+                  <div className="relative flex items-center">
+                    <span className="absolute left-3 text-xs font-bold text-gray-500">R$</span>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      className="w-full bg-white border border-amber-300 rounded-xl pl-9 pr-4 py-2 text-xs font-bold text-gray-900 focus:ring-2 focus:ring-amber-500 outline-none"
+                      value={storeTravelFee}
+                      onChange={e => setStoreTravelFee(Number(e.target.value))}
+                    />
+                  </div>
+                  <span className="text-[9px] text-amber-800 font-medium mt-1 block">
+                    Taxa cobrada para cobrir combustível/transporte quando o especialista não definir taxa própria.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-amber-950 uppercase tracking-wider mb-1.5">
+                    Raio ou Regiões de Atendimento
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Até 15km da clínica, Toda a cidade"
+                    className="w-full bg-white border border-amber-300 rounded-xl px-4 py-2 text-xs font-bold text-gray-900 focus:ring-2 focus:ring-amber-500 outline-none"
+                    value={storeHomeRadius}
+                    onChange={e => setStoreHomeRadius(e.target.value)}
+                  />
+                  <span className="text-[9px] text-amber-800 font-medium mt-1 block">
+                    Informa aos clientes as regiões atendidas para agendamentos domiciliares.
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between border-t border-gray-100 pt-5 mt-4">

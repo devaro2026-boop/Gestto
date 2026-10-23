@@ -27,6 +27,9 @@ export interface Appointment {
   created_at: string;
   professional_id?: number | null;
   professional_name?: string | null;
+  service_location?: 'clinic' | 'home';
+  client_address?: string | null;
+  travel_fee?: number;
 }
 
 export interface Anamnesis {
@@ -113,6 +116,8 @@ export interface CatalogItem {
   unit_type: string; // 'unidade', 'ml', 'sessão'
   stock?: number;
   professional_ids?: string; // stringified JSON array of professional ids
+  service_location?: 'both' | 'clinic_only' | 'home_only';
+  home_travel_fee?: number;
   created_at: string;
 }
 
@@ -147,6 +152,11 @@ export interface Professional {
   commission_percentage?: number;
   accumulated_commission?: number;
   max_concurrent_clients?: number;
+  service_modes?: 'both' | 'clinic_only' | 'home_only';
+  home_service_enabled?: number;
+  default_travel_fee?: number;
+  home_service_radius?: string;
+  home_buffer_minutes?: number;
   created_at?: string;
 }
 
